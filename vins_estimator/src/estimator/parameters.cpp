@@ -56,6 +56,7 @@ int CLAHE_DETECT_ON;  // 1=检测图应用 CLAHE（高速/低对比度场景推�
 int LK_HOMOGRAPHY;         // 1=单应预对齐（默认 0）
 int LK_HOMOGRAPHY_SUB;     // 粗 LK 子采样点数（默认 40）
 double LK_HOMOGRAPHY_TH;   // 单应 RANSAC 内点阈值 px（默认 3.0）
+double LK_HOMOGRAPHY_MIN_INL; // 单应最小内点率（默认 0.6）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
 
@@ -145,8 +146,12 @@ void readParameters(std::string config_file)
         LK_HOMOGRAPHY_TH = 3.0;
     else
         LK_HOMOGRAPHY_TH = fsSettings["lk_homography_th"];
-    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f", 
-             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH);
+    if (fsSettings["lk_homography_min_inl"].empty())
+        LK_HOMOGRAPHY_MIN_INL = 0.6;
+    else
+        LK_HOMOGRAPHY_MIN_INL = fsSettings["lk_homography_min_inl"];
+    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f", 
+             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL);
 
     // debug logging
     DEBUG_LOG = fsSettings["debug_log"].empty() ? 0 : (int)fsSettings["debug_log"];

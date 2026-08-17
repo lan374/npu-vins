@@ -157,6 +157,12 @@ cv::Mat FeatureTracker::estimateHomography(const vector<cv::Point2f> &prev_pts_w
             inl++;
     }
     h_inliers = inl;
+    // 内点率不足 → 单应不可靠，回退原猜测（不动 cur_pts_work_guess）
+    if ((double)inl / ok_prev.size() < LK_HOMOGRAPHY_MIN_INL)
+    {
+        h_reproj_ms = t_h.toc();
+        return cv::Mat();
+    }
     // 全量初始猜测 = H * prev_pts
     if (cur_pts_work_guess.size() != prev_pts_work.size())
         cur_pts_work_guess.resize(prev_pts_work.size());
