@@ -1,0 +1,74 @@
+%YAML:1.0
+
+# UZH-FPV outdoor_45_1 (Snapdragon flight, 左目) VIO 配置
+# 标定来源: rpg.ifi.uzh.ch/datasets/uzh-fpv/calib/outdoor_45_calib_snapdragon.zip
+# 相机: pinhole + equidistant (640x480 @ 30fps) / IMU: 500Hz
+
+imu: 1
+num_of_cam: 1
+
+imu_topic: "/snappy_imu"
+image0_topic: "/snappy_cam/stereo_l"
+image1_topic: "/snappy_cam/stereo_r"
+output_path: "/home/yl/my_project/my_vio/euroc/eval/uzh_outdoor_baseline/"
+
+cam0_calib: "cam0_snapdragon_outdoor_45.yaml"
+cam1_calib: "cam1_snapdragon.yaml"
+image_width: 640
+image_height: 480
+
+# Extrinsic parameter between IMU and Camera.
+# kalibr camchain-imucam T_cam_imu 的逆（VINS body_T_cam0 = T_imu_cam）
+estimate_extrinsic: 1
+
+body_T_cam0: !!opencv-matrix
+   rows: 4
+   cols: 4
+   dt: d
+   data: [-0.02404152, -0.71845273, 0.69516018, 0.02496917,
+          -0.99966408, 0.01054270, -0.02367658, 0.01950941,
+          0.00968164, -0.69549588, -0.71846485, -0.01354663,
+          0, 0, 0, 1]
+
+#Multiple thread support
+multiple_thread: 1
+
+#feature traker paprameters
+max_cnt: 150
+min_dist: 30
+freq: 20
+F_threshold: 1.0
+show_track: 0
+flow_back: 1
+
+track_scale: 1.0
+clahe_track_on: 0
+clahe_detect_on: 0
+lk_window_size: 21
+lk_max_level: 3
+lk_min_success: 10
+
+#debug logging / diagnostics
+debug_log: 1
+debug_log_interval: 1
+
+#optimization parameters
+max_solver_time: 0.04
+max_num_iterations: 8
+keyframe_parallax: 10.0
+
+#imu parameters (kalibr imu.yaml 连续噪声密度)
+acc_n: 0.1
+gyr_n: 0.05
+acc_w: 0.002
+gyr_w: 4.0e-05
+g_norm: 9.81
+
+#unsynchronization parameters
+estimate_td: 1
+td: 0.0
+
+#loop closure parameters
+load_previous_pose_graph: 0
+pose_graph_save_path: "/home/yl/my_project/my_vio/slam_ws/output/pose_graph/"
+save_image: 0

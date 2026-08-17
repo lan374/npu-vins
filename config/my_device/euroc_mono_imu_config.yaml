@@ -45,7 +45,7 @@ flow_back: 1            # perform forward and backward optical flow to improve f
 # high-speed tracking parameters (18m/s+ 固定翼)
 track_scale: 1.0        # 光流/检测工作分辨率比例(相对全分辨率)。KITTI 消融: 0.5 缩图亚像素误差×2 纯劣化(ATE+25%)，改为 1.0
 clahe_track_on: 0       # 跟踪图 CLAHE（1=增强）。KITTI 正交(vel=1): track-only 8.67→22.91 致命，CLAHE 破坏在跟踪路径(污染 vel 外推)，保持 0
-clahe_detect_on: 1      # 检测图 CLAHE（1=增强）。KITTI 正交(vel=1): det-only 8.67→7.42(-14%)，检测增强是干净收益，高速空中低对比度场景保留
+clahe_detect_on: 0      # 检测图 CLAHE（1=增强）。UZH-FPV indoor_45_2 消融(2026-08-17): detect-on 662m vs detect-off 4.43m，FPV 高速旋转+运动模糊下致命（150×）。EuRoC/KITTI 低速收益不迁移。暂关，待重设计
 lk_window_size: 21      # LK 搜索窗口尺寸
 lk_max_level: 3         # LK 金字塔层数
 lk_min_success: 10      # 初始猜测跟踪成功数低于此值则冷启动重跑
