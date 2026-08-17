@@ -97,6 +97,83 @@ double FeatureTracker::distance(cv::Point2f &pt1, cv::Point2f &pt2)
     return sqrt(dx * dx + dy * dy);
 }
 
+// 方案 A：帧间单应预对齐。
+// 用 prev_pts 的子集（均匀间隔采样 LK_HOMOGRAPHY_SUB 个）在当前帧做粗 LK，
+// 拟合帧间单应 H（RANSAC）。返回 H；若内点不足返回空 Mat。
+// 调用方把 cur_pts_work 初始猜测替换为 H * prev_pts（全量）。
+cv::Mat FeatureTracker::estimateHomography(const vector<cv::Point2f> &prev_pts_work,
+                                           vector<cv::Point2f> &cur_pts_work_guess,
+                                           int &h_inliers, double &h_reproj_ms, int &h_sub_cnt)
+{
+    h_inliers = 0;
+    h_reproj_ms = 0.0;
+    h_sub_cnt = 0;
+    if (prev_pts_work.size() < 12)
+        return cv::Mat();
+    TicToc t_h;
+    // 均匀间隔子采样，目标 LK_HOMOGRAPHY_SUB 点
+    size_t step = max(size_t(1), prev_pts_work.size() / LK_HOMOGRAPHY_SUB);
+    vector<cv::Point2f> sub_prev, sub_cur;
+    for (size_t i = 0; i < prev_pts_work.size(); i += step)
+    {
+        sub_prev.push_back(prev_pts_work[i]);
+        sub_cur.push_back(prev_pts_work[i]);
+        h_sub_cnt++;
+    }
+    if (sub_prev.size() < 12)
+        return cv::Mat();
+    vector<uchar> status;
+    vector<float> err;
+    cv::calcOpticalFlowPyrLK(prev_track_img, cur_track_img, sub_prev, sub_cur, status, err,
+        cv::Size(LK_WINDOW_SIZE, LK_WINDOW_SIZE), LK_MAX_LEVEL,
+        cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 30, 0.01),
+        cv::OPTFLOW_USE_INITIAL_FLOW);
+    vector<cv::Point2f> ok_prev, ok_cur;
+    for (size_t i = 0; i < status.size(); i++)
+    {
+        if (status[i])
+        {
+            ok_prev.push_back(sub_prev[i]);
+            ok_cur.push_back(sub_cur[i]);
+        }
+    }
+    if (ok_prev.size() < 12)
+        return cv::Mat();
+    cv::Mat H = cv::findHomography(ok_prev, ok_cur, cv::RANSAC, LK_HOMOGRAPHY_TH * TRACK_SCALE);
+    if (H.empty())
+        return cv::Mat();
+    // 统计内点数（作为 H 质量指标）
+    int inl = 0;
+    for (size_t i = 0; i < ok_prev.size(); i++)
+    {
+        cv::Mat p = (cv::Mat_<double>(3, 1) << ok_prev[i].x, ok_prev[i].y, 1.0);
+        cv::Mat q = H * p;
+        double denom = q.at<double>(2, 0);
+        if (fabs(denom) < 1e-9)
+            continue;
+        double u = q.at<double>(0, 0) / denom;
+        double v = q.at<double>(1, 0) / denom;
+        if (cv::norm(cv::Point2f(u, v) - ok_cur[i]) <= LK_HOMOGRAPHY_TH * TRACK_SCALE)
+            inl++;
+    }
+    h_inliers = inl;
+    // 全量初始猜测 = H * prev_pts
+    if (cur_pts_work_guess.size() != prev_pts_work.size())
+        cur_pts_work_guess.resize(prev_pts_work.size());
+    for (size_t i = 0; i < prev_pts_work.size(); i++)
+    {
+        cv::Mat p = (cv::Mat_<double>(3, 1) << prev_pts_work[i].x, prev_pts_work[i].y, 1.0);
+        cv::Mat q = H * p;
+        double denom = q.at<double>(2, 0);
+        if (fabs(denom) < 1e-9)
+            continue;
+        cur_pts_work_guess[i].x = q.at<double>(0, 0) / denom;
+        cur_pts_work_guess[i].y = q.at<double>(1, 0) / denom;
+    }
+    h_reproj_ms = t_h.toc();
+    return H;
+}
+
 map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackImage(double _cur_time, const cv::Mat &_img, const cv::Mat &_img1)
 {
     TicToc t_r;
@@ -140,6 +217,9 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
     double lk_ms = 0.0;
     double detect_ms = 0.0;
     double rev_rej_dist_avg = 0.0, rev_rej_dist_median = 0.0, rev_rej_frac_near = 0.0;
+    int h_inliers = 0, h_sub_cnt = 0;
+    double h_reproj_ms = 0.0;
+    cv::Mat h_homography;
 
     if (prev_pts.size() > 0)
     {
@@ -168,6 +248,18 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
             cur_pts_work[i].y = std::min(std::max(cur_pts_work[i].y, 1.0f), float(work_row - 2));
         }
 
+        // 方案 A：单应预对齐（LK_HOMOGRAPHY=1 时）。
+        // 用子集粗 LK 拟合帧间单应 H，将全量初始猜测替换为 H*prev_pts，
+        // 缩小全量 LK 搜索范围（高速大位移时显著）。内点不足则回退原猜测。
+        if (LK_HOMOGRAPHY)
+        {
+            h_homography = estimateHomography(prev_pts_work, cur_pts_work, h_inliers, h_reproj_ms, h_sub_cnt);
+            for (size_t i = 0; i < cur_pts_work.size(); i++)
+            {
+                cur_pts_work[i].x = std::min(std::max(cur_pts_work[i].x, 1.0f), float(work_col - 2));
+                cur_pts_work[i].y = std::min(std::max(cur_pts_work[i].y, 1.0f), float(work_row - 2));
+            }
+        }
         cv::calcOpticalFlowPyrLK(prev_track_img, cur_track_img, prev_pts_work, cur_pts_work, status, err,
             cv::Size(LK_WINDOW_SIZE, LK_WINDOW_SIZE), LK_MAX_LEVEL,
             cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 30, 0.01),
@@ -408,7 +500,8 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
     DebugLogger::instance().logTracker(cur_time, static_cast<int>(ids.size()), tracked_cnt, new_cnt,
                                        lost_cnt, preprocess_ms, lk_ms, detect_ms, mean_flow_px,
                                        cold_start_cnt, reverse_reject,
-                                       rev_rej_dist_avg, rev_rej_dist_median, rev_rej_frac_near);
+                                       rev_rej_dist_avg, rev_rej_dist_median, rev_rej_frac_near,
+                                       h_inliers, h_sub_cnt, h_reproj_ms);
     return featureFrame;
 }
 

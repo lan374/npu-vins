@@ -177,20 +177,21 @@ void Estimator::inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1)
         pubTrackImage(imgTrack, t);
     }
     
-    if(MULTIPLE_THREAD)  
-    {     
-        bool push_this_frame = true;
-        if (FREQ > 0)
-        {
-            // 按目标频率(Hz)门控送入优化器的帧；特征跟踪每帧仍执行以保证 track 连续性
-            double min_interval = 1.0 / FREQ;
-            if (last_input_time < 0.0)
-                last_input_time = t;
-            else if (t - last_input_time >= min_interval)
-                last_input_time = t;
-            else
-                push_this_frame = false;
-        }
+    bool push_this_frame = true;
+    if (FREQ > 0)
+    {
+        // 按目标频率(Hz)门控送入优化器的帧（与 MT 无关，保证离线 MT=0 与在线 MT=1 等价）；
+        // 特征跟踪每帧仍执行以保证 track 连续性
+        double min_interval = 1.0 / FREQ;
+        if (last_input_time < 0.0)
+            last_input_time = t;
+        else if (t - last_input_time >= min_interval)
+            last_input_time = t;
+        else
+            push_this_frame = false;
+    }
+    if(MULTIPLE_THREAD)
+    {
         if (push_this_frame)
         {
             mBuf.lock();
@@ -200,12 +201,15 @@ void Estimator::inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1)
     }
     else
     {
-        mBuf.lock();
-        featureBuf.push(make_pair(t, featureFrame));
-        mBuf.unlock();
-        TicToc processTime;
-        processMeasurements();
-        printf("process time: %f\n", processTime.toc());
+        if (push_this_frame)
+        {
+            mBuf.lock();
+            featureBuf.push(make_pair(t, featureFrame));
+            mBuf.unlock();
+            TicToc processTime;
+            processMeasurements();
+            printf("process time: %f\n", processTime.toc());
+        }
     }
     
 }

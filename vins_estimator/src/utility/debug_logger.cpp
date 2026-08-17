@@ -58,7 +58,8 @@ void DebugLogger::init()
         openCsv(tracker_f_, "tracker.csv",
                 "cur_time,total_features,tracked_cnt,new_cnt,lost_cnt,"
                 "preprocess_ms,lk_ms,detect_ms,mean_flow_px,cold_start_cnt,reverse_reject,"
-                "rev_rej_dist_avg,rev_rej_dist_median,rev_rej_frac_near\n");
+                "rev_rej_dist_avg,rev_rej_dist_median,rev_rej_frac_near,"
+                "h_inliers,h_sub_cnt,h_ms\n");
         openCsv(estimator_f_, "estimator.csv",
                 "header,frame_count,solver_flag,is_key,is_valid,init_status,init_ms,"
                 "scale,gx,gy,gz,solver_iters,solver_ms,parallax,"
@@ -114,7 +115,8 @@ void DebugLogger::logSensor(double wall_sec, const char* type, double stamp,
 void DebugLogger::logTracker(double cur_time, int total_features, int tracked_cnt, int new_cnt, int lost_cnt,
                              double preprocess_ms, double lk_ms, double detect_ms, double mean_flow_px,
                              int cold_start_cnt, int reverse_reject,
-                             double rev_rej_dist_avg, double rev_rej_dist_median, double rev_rej_frac_near)
+                             double rev_rej_dist_avg, double rev_rej_dist_median, double rev_rej_frac_near,
+                             int h_inliers, int h_sub_cnt, double h_ms)
 {
     if (!enabled_) return;
     if ((frame_counter_++ % interval_) != 0) return;
@@ -122,7 +124,8 @@ void DebugLogger::logTracker(double cur_time, int total_features, int tracked_cn
     tracker_f_ << cur_time << ',' << total_features << ',' << tracked_cnt << ',' << new_cnt
                << ',' << lost_cnt << ',' << preprocess_ms << ',' << lk_ms << ',' << detect_ms
                << ',' << mean_flow_px << ',' << cold_start_cnt << ',' << reverse_reject
-               << ',' << rev_rej_dist_avg << ',' << rev_rej_dist_median << ',' << rev_rej_frac_near << '\n';
+               << ',' << rev_rej_dist_avg << ',' << rev_rej_dist_median << ',' << rev_rej_frac_near
+               << ',' << h_inliers << ',' << h_sub_cnt << ',' << h_ms << '\n';
 }
 
 void DebugLogger::logEstimator(double header, int frame_count, int solver_flag, int is_key, int is_valid,

@@ -73,6 +73,10 @@ extern int LK_MIN_SUCCESS;
 // 必须让跟踪用原始图；检测用 CLAHE 图可在高速/低对比度场景提升角点检出）
 extern int CLAHE_TRACK_ON;   // 1=跟踪图(LK/反向校验)应用 CLAHE；0=跟踪用原始图(推荐)
 extern int CLAHE_DETECT_ON;  // 1=检测图(goodFeaturesToTrack)应用 CLAHE；0=检测用原始图
+// homography pre-alignment: 粗 LK 子集拟合帧间单应，作为全量 LK 初始猜测（方案 A）
+extern int LK_HOMOGRAPHY;        // 1=启用；0=禁用（默认，保持原行为）
+extern int LK_HOMOGRAPHY_SUB;    // 粗 LK 子采样目标点数（间隔采样 prev_pts）
+extern double LK_HOMOGRAPHY_TH;  // 单应 RANSAC 内点阈值（工作坐标系像素）
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;

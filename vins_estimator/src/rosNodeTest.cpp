@@ -14,6 +14,8 @@
 #include <map>
 #include <thread>
 #include <mutex>
+#include <vector>
+#include <string>
 #include <ros/ros.h>
 #include <cv_bridge/cv_bridge.h>
 #include <opencv2/opencv.hpp>
@@ -31,6 +33,8 @@ queue<sensor_msgs::ImageConstPtr> img1_buf;
 std::mutex m_buf;
 
 static double sensor_drop_cnt = 0;
+static int g_argc = 0;
+static std::vector<std::string> g_argv;
 
 void img0_callback(const sensor_msgs::ImageConstPtr &img_msg)
 {
@@ -78,6 +82,16 @@ cv::Mat getImageFromMsg(const sensor_msgs::ImageConstPtr &img_msg)
 // extract images with same timestamp from two topics
 void sync_process()
 {
+    // 固定 estimator 线程的 OpenCV RANSAC 随机种子（cv::theRNG 是线程局部，
+    // main 线程设置不影响此处；不设则每次运行系统时间种子 → 非确定性）
+    cv::RNG &rng = cv::theRNG();
+    rng.state = 42;
+    for (int i = 0; i < g_argc; i++)
+    {
+        string a = g_argv[i];
+        if (a.rfind("seed=", 0) == 0)
+            rng.state = (uint64_t)std::stoul(a.substr(5));
+    }
     while(1)
     {
         if(STEREO)
@@ -245,6 +259,9 @@ int main(int argc, char **argv)
     ros::init(argc, argv, "vins_estimator");
     ros::NodeHandle n("~");
     ros::console::set_logger_level(ROSCONSOLE_DEFAULT_NAME, ros::console::levels::Info);
+
+    g_argc = argc;
+    g_argv.assign(argv, argv + argc);
 
     // 固定 OpenCV RANSAC 随机种子（消除初始化非确定性）；argv 额外传 "seed=<N>" 可覆盖
     cv::RNG &rng = cv::theRNG();

@@ -1,0 +1,77 @@
+%YAML:1.0
+
+# UZH-FPV indoor_45_2 (Snapdragon flight, 左目) VIO 配置
+# 标定来源: rpg.ifi.uzh.ch/datasets/uzh-fpv/calib/indoor_45_calib_snapdragon.zip
+# 相机: pinhole + equidistant (640x480 @ 30fps) / IMU: 500Hz
+
+imu: 1
+num_of_cam: 1
+
+imu_topic: "/snappy_imu"
+image0_topic: "/snappy_cam/stereo_l"
+image1_topic: "/snappy_cam/stereo_r"
+output_path: "/home/yl/my_project/my_vio/euroc/eval/uzh_indoor_baseline/"
+
+cam0_calib: "cam0_snapdragon_indoor_45.yaml"
+cam1_calib: "cam1_snapdragon.yaml"
+image_width: 640
+image_height: 480
+
+# kalibr camchain-imucam T_cam_imu 的逆
+estimate_extrinsic: 1
+
+body_T_cam0: !!opencv-matrix
+   rows: 4
+   cols: 4
+   dt: d
+   data: [-0.02725669, -0.71392061, 0.69969596, 0.00751451,
+          -0.99962606, 0.01793147, -0.02064447, 0.02404535,
+          0.00219194, -0.69999702, -0.71414240, 0.00577265,
+          0, 0, 0, 1]
+
+#Multiple thread support
+multiple_thread: 1
+
+#feature traker paprameters
+max_cnt: 150
+min_dist: 30
+freq: 20
+F_threshold: 1.0
+show_track: 0
+flow_back: 1
+
+track_scale: 1.0
+clahe_track_on: 0
+clahe_detect_on: 0
+lk_window_size: 21
+lk_max_level: 3
+lk_min_success: 10
+# 方案 A：单应预对齐（0=关闭保持原行为；1=开启，粗 LK 子集拟合帧间单应作全量 LK 初始猜测）
+lk_homography: 1
+lk_homography_sub: 40
+lk_homography_th: 3.0
+
+#debug logging / diagnostics
+debug_log: 1
+debug_log_interval: 1
+
+#optimization parameters
+max_solver_time: 0.04
+max_num_iterations: 8
+keyframe_parallax: 10.0
+
+#imu parameters
+acc_n: 0.1
+gyr_n: 0.05
+acc_w: 0.002
+gyr_w: 4.0e-05
+g_norm: 9.81
+
+#unsynchronization parameters
+estimate_td: 1
+td: 0.0
+
+#loop closure parameters
+load_previous_pose_graph: 0
+pose_graph_save_path: "/home/yl/my_project/my_vio/slam_ws/output/pose_graph/"
+save_image: 0

@@ -58,6 +58,10 @@ public:
     void removeOutliers(set<int> &removePtsIds);
     cv::Mat getTrackImage();
     bool inBorder(const cv::Point2f &pt);
+    // 方案 A：帧间单应预对齐（LK_HOMOGRAPHY 时启用）
+    cv::Mat estimateHomography(const vector<cv::Point2f> &prev_pts_work,
+                               vector<cv::Point2f> &cur_pts_work_guess,
+                               int &h_inliers, double &h_reproj_ms, int &h_sub_cnt);
 
     int row, col;
     int work_row, work_col;

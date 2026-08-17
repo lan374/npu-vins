@@ -53,6 +53,9 @@ int LK_MAX_LEVEL;
 int LK_MIN_SUCCESS;
 int CLAHE_TRACK_ON;   // 1=跟踪图应用 CLAHE（KITTI: 会污染 vel 外推，一般保持 0）
 int CLAHE_DETECT_ON;  // 1=检测图应用 CLAHE（高速/低对比度场景推荐 1）
+int LK_HOMOGRAPHY;         // 1=单应预对齐（默认 0）
+int LK_HOMOGRAPHY_SUB;     // 粗 LK 子采样点数（默认 40）
+double LK_HOMOGRAPHY_TH;   // 单应 RANSAC 内点阈值 px（默认 3.0）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
 
@@ -130,8 +133,20 @@ void readParameters(std::string config_file)
         CLAHE_DETECT_ON = 0;  // 默认 0：检测也用原始图（等价关闭 CLAHE）
     else
         CLAHE_DETECT_ON = fsSettings["clahe_detect_on"];
-    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d", 
-             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON);
+    if (fsSettings["lk_homography"].empty())
+        LK_HOMOGRAPHY = 0;  // 默认 0：保持原行为
+    else
+        LK_HOMOGRAPHY = fsSettings["lk_homography"];
+    if (fsSettings["lk_homography_sub"].empty())
+        LK_HOMOGRAPHY_SUB = 40;
+    else
+        LK_HOMOGRAPHY_SUB = fsSettings["lk_homography_sub"];
+    if (fsSettings["lk_homography_th"].empty())
+        LK_HOMOGRAPHY_TH = 3.0;
+    else
+        LK_HOMOGRAPHY_TH = fsSettings["lk_homography_th"];
+    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f", 
+             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH);
 
     // debug logging
     DEBUG_LOG = fsSettings["debug_log"].empty() ? 0 : (int)fsSettings["debug_log"];

@@ -43,7 +43,8 @@ class DebugLogger
     void logTracker(double cur_time, int total_features, int tracked_cnt, int new_cnt, int lost_cnt,
                     double preprocess_ms, double lk_ms, double detect_ms, double mean_flow_px,
                     int cold_start_cnt, int reverse_reject,
-                    double rev_rej_dist_avg, double rev_rej_dist_median, double rev_rej_frac_near);
+                    double rev_rej_dist_avg, double rev_rej_dist_median, double rev_rej_frac_near,
+                    int h_inliers, int h_sub_cnt, double h_ms);
     // estimator.csv
     void logEstimator(double header, int frame_count, int solver_flag, int is_key, int is_valid,
                       int init_status, double init_ms, double scale, double gx, double gy, double gz,
