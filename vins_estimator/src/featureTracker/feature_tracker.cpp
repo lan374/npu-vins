@@ -333,38 +333,43 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
             for (size_t i = 0; i < status.size(); i++)
                 if (!status[i])
                     failed_cnt++;
-            if (failed_cnt >= 8)
+            if (failed_cnt >= LK_ORB_MIN_FAIL)
             {
-                if (cur_time > 1400 && cur_time < 1420)
-                    ROS_INFO("ORB_FB trigger: t=%.3f failed_cnt=%d status=%zu", cur_time, failed_cnt, status.size());
                 TicToc t_orb;
-                cv::Ptr<cv::ORB> orb = cv::ORB::create(500, 1.2f, 8, 31, 0, 2, cv::ORB::HARRIS_SCORE, 31, 20);
+                // 只在失败点邻域做 ORB 检测（掩码），避免全图 ~9ms 开销
+                cv::Mat orb_mask_prev = cv::Mat::zeros(prev_track_img.size(), CV_8UC1);
+                cv::Mat orb_mask_cur = cv::Mat::zeros(cur_track_img.size(), CV_8UC1);
+                for (size_t i = 0; i < prev_pts_work.size(); i++)
+                {
+                    if (status[i])
+                        continue;
+                    cv::Point p(prev_pts_work[i].x, prev_pts_work[i].y);
+                    cv::circle(orb_mask_prev, p, 24, 255, -1);
+                    cv::circle(orb_mask_cur, p, 48, 255, -1);
+                }
+                cv::Ptr<cv::ORB> orb = cv::ORB::create(150, 1.2f, 8, 31, 0, 2, cv::ORB::HARRIS_SCORE, 31, 20);
                 vector<cv::KeyPoint> kp_prev, kp_cur;
                 cv::Mat desc_prev, desc_cur;
-                orb->detectAndCompute(prev_track_img, cv::noArray(), kp_prev, desc_prev);
-                orb->detectAndCompute(cur_track_img, cv::noArray(), kp_cur, desc_cur);
-                if (cur_time > 1400 && cur_time < 1420)
-                    ROS_INFO("  ORB: kp_prev=%zu kp_cur=%zu desc_prev=%d desc_cur=%d", kp_prev.size(), kp_cur.size(), desc_prev.rows, desc_cur.rows);
-                vector<cv::DMatch> good;
+                orb->detectAndCompute(prev_track_img, orb_mask_prev, kp_prev, desc_prev);
+                orb->detectAndCompute(cur_track_img, orb_mask_cur, kp_cur, desc_cur);
+vector<cv::DMatch> good;
                 if (desc_prev.rows >= 8 && desc_cur.rows >= 8)
-                {
-                    cv::BFMatcher matcher(cv::NORM_HAMMING, true);
-                    vector<cv::DMatch> matches;
-                    matcher.match(desc_prev, desc_cur, matches);
-                    if (!matches.empty())
                     {
-                        vector<float> dists;
-                        for (auto &m : matches)
-                            dists.push_back(m.distance);
-                        std::sort(dists.begin(), dists.end());
-                        float thresh = dists[std::min<int>(dists.size() - 1, dists.size() * 3 / 4)];
-                        for (auto &m : matches)
-                            if (m.distance <= thresh)
-                                good.push_back(m);
+                        cv::BFMatcher matcher(cv::NORM_HAMMING, true);
+                        vector<cv::DMatch> matches;
+                        matcher.match(desc_prev, desc_cur, matches);
+                        if (!matches.empty())
+                        {
+                            vector<float> dists;
+                            for (auto &m : matches)
+                                dists.push_back(m.distance);
+                            std::sort(dists.begin(), dists.end());
+                            float thresh = dists[std::min<int>(dists.size() - 1, dists.size() * 3 / 4)];
+                            for (auto &m : matches)
+                                if (m.distance <= thresh)
+                                    good.push_back(m);
+                        }
                     }
-                    if (cur_time > 1400 && cur_time < 1420)
-                        ROS_INFO("  ORB: matches=%zu good=%zu", matches.size(), good.size());
-                }
                 // 对每个被剔除点：找最近 prev ORB 点，取其 cur 匹配覆盖
                 for (size_t i = 0; i < prev_pts_work.size(); i++)
                 {
@@ -383,8 +388,6 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
                     }
                     if (best_k < 0 || best_d > 8.0f * TRACK_SCALE)
                         continue;
-                    if (cur_time > 1400 && cur_time < 1420)
-                        ROS_INFO("  ORB: pt[%zu] best_k=%d best_d=%.2f", i, best_k, best_d);
                     for (auto &m : good)
                     {
                         if (m.queryIdx == best_k)

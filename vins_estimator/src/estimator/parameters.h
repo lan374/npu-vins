@@ -80,6 +80,7 @@ extern double LK_HOMOGRAPHY_TH;  // 单应 RANSAC 内点阈值（工作坐标系
 extern double LK_HOMOGRAPHY_MIN_INL; // 单应最小内点率（内点/子集点数），低于则回退原猜测
 // ORB 描述子匹配兜底: LK 失败(succ_num<MIN)时用 ORB 匹配恢复跟踪（方案 B）
 extern int LK_ORB_FALLBACK;   // 1=启用；0=禁用（默认，保持冷启动重跑）
+extern int LK_ORB_MIN_FAIL;   // ORB 恢复触发阈值: 失败点 >= 此值才跑 ORB（默认 8）
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;

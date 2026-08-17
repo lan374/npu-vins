@@ -58,6 +58,7 @@ int LK_HOMOGRAPHY_SUB;     // 粗 LK 子采样点数（默认 40）
 double LK_HOMOGRAPHY_TH;   // 单应 RANSAC 内点阈值 px（默认 3.0）
 double LK_HOMOGRAPHY_MIN_INL; // 单应最小内点率（默认 0.6）
 int LK_ORB_FALLBACK;       // 1=ORB 匹配兜底（默认 0）
+int LK_ORB_MIN_FAIL;       // ORB 恢复触发阈值（默认 8）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
 
@@ -155,8 +156,12 @@ void readParameters(std::string config_file)
         LK_ORB_FALLBACK = 0;
     else
         LK_ORB_FALLBACK = fsSettings["lk_orb_fallback"];
-    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d", 
-             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK);
+    if (fsSettings["lk_orb_min_fail"].empty())
+        LK_ORB_MIN_FAIL = 8;
+    else
+        LK_ORB_MIN_FAIL = fsSettings["lk_orb_min_fail"];
+    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d", 
+             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL);
 
     // debug logging
     DEBUG_LOG = fsSettings["debug_log"].empty() ? 0 : (int)fsSettings["debug_log"];
