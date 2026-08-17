@@ -16,6 +16,7 @@
 #include <queue>
 #include <execinfo.h>
 #include <csignal>
+#include <climits>
 #include <opencv2/opencv.hpp>
 #include <eigen3/Eigen/Dense>
 

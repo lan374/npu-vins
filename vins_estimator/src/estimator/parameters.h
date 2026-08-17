@@ -78,6 +78,8 @@ extern int LK_HOMOGRAPHY;        // 1=启用；0=禁用（默认，保持原行�
 extern int LK_HOMOGRAPHY_SUB;    // 粗 LK 子采样目标点数（间隔采样 prev_pts）
 extern double LK_HOMOGRAPHY_TH;  // 单应 RANSAC 内点阈值（工作坐标系像素）
 extern double LK_HOMOGRAPHY_MIN_INL; // 单应最小内点率（内点/子集点数），低于则回退原猜测
+// ORB 描述子匹配兜底: LK 失败(succ_num<MIN)时用 ORB 匹配恢复跟踪（方案 B）
+extern int LK_ORB_FALLBACK;   // 1=启用；0=禁用（默认，保持冷启动重跑）
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;

@@ -215,6 +215,7 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
 
     int reverse_reject = 0;
     int cold_start_cnt = 0;
+    int orb_recover_cnt = 0;
     double mean_flow_px = 0.0;
     int mean_flow_n = 0;
     int tracked_cnt = 0;
@@ -321,6 +322,81 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
                     if (d <= rev_thresh * 1.5)
                         near_cnt++;
                 rev_rej_frac_near = static_cast<double>(near_cnt) / rejected_dists.size();
+            }
+        }
+
+        // 方案 B：反向校验剔除的点用 ORB 描述子匹配恢复（LK 匹配了但反向不过 →
+        // 大概率大位移/外观变化，ORB 不依赖平面假设与搜索窗口，天然处理大位移）
+        if (LK_ORB_FALLBACK)
+        {
+            int failed_cnt = 0;
+            for (size_t i = 0; i < status.size(); i++)
+                if (!status[i])
+                    failed_cnt++;
+            if (failed_cnt >= 8)
+            {
+                if (cur_time > 1400 && cur_time < 1420)
+                    ROS_INFO("ORB_FB trigger: t=%.3f failed_cnt=%d status=%zu", cur_time, failed_cnt, status.size());
+                TicToc t_orb;
+                cv::Ptr<cv::ORB> orb = cv::ORB::create(500, 1.2f, 8, 31, 0, 2, cv::ORB::HARRIS_SCORE, 31, 20);
+                vector<cv::KeyPoint> kp_prev, kp_cur;
+                cv::Mat desc_prev, desc_cur;
+                orb->detectAndCompute(prev_track_img, cv::noArray(), kp_prev, desc_prev);
+                orb->detectAndCompute(cur_track_img, cv::noArray(), kp_cur, desc_cur);
+                if (cur_time > 1400 && cur_time < 1420)
+                    ROS_INFO("  ORB: kp_prev=%zu kp_cur=%zu desc_prev=%d desc_cur=%d", kp_prev.size(), kp_cur.size(), desc_prev.rows, desc_cur.rows);
+                vector<cv::DMatch> good;
+                if (desc_prev.rows >= 8 && desc_cur.rows >= 8)
+                {
+                    cv::BFMatcher matcher(cv::NORM_HAMMING, true);
+                    vector<cv::DMatch> matches;
+                    matcher.match(desc_prev, desc_cur, matches);
+                    if (!matches.empty())
+                    {
+                        vector<float> dists;
+                        for (auto &m : matches)
+                            dists.push_back(m.distance);
+                        std::sort(dists.begin(), dists.end());
+                        float thresh = dists[std::min<int>(dists.size() - 1, dists.size() * 3 / 4)];
+                        for (auto &m : matches)
+                            if (m.distance <= thresh)
+                                good.push_back(m);
+                    }
+                    if (cur_time > 1400 && cur_time < 1420)
+                        ROS_INFO("  ORB: matches=%zu good=%zu", matches.size(), good.size());
+                }
+                // 对每个被剔除点：找最近 prev ORB 点，取其 cur 匹配覆盖
+                for (size_t i = 0; i < prev_pts_work.size(); i++)
+                {
+                    if (status[i])
+                        continue;
+                    float best_d = FLT_MAX;
+                    int best_k = -1;
+                    for (size_t k = 0; k < kp_prev.size(); k++)
+                    {
+                        float d = cv::norm(prev_pts_work[i] - kp_prev[k].pt);
+                        if (d < best_d)
+                        {
+                            best_d = d;
+                            best_k = (int)k;
+                        }
+                    }
+                    if (best_k < 0 || best_d > 8.0f * TRACK_SCALE)
+                        continue;
+                    if (cur_time > 1400 && cur_time < 1420)
+                        ROS_INFO("  ORB: pt[%zu] best_k=%d best_d=%.2f", i, best_k, best_d);
+                    for (auto &m : good)
+                    {
+                        if (m.queryIdx == best_k)
+                        {
+                            cur_pts_work[i] = kp_cur[m.trainIdx].pt;
+                            status[i] = 1;
+                            orb_recover_cnt++;
+                            break;
+                        }
+                    }
+                }
+                h_reproj_ms = t_orb.toc();
             }
         }
 
@@ -507,7 +583,7 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
                                        lost_cnt, preprocess_ms, lk_ms, detect_ms, mean_flow_px,
                                        cold_start_cnt, reverse_reject,
                                        rev_rej_dist_avg, rev_rej_dist_median, rev_rej_frac_near,
-                                       h_inliers, h_sub_cnt, h_reproj_ms);
+                                       h_inliers, h_sub_cnt, h_reproj_ms, orb_recover_cnt);
     return featureFrame;
 }
 
