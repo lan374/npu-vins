@@ -1,0 +1,79 @@
+%YAML:1.0
+
+#common parameters
+#support: 1 imu 1 cam; 1 imu 2 cam: 2 cam; 
+imu: 1         
+num_of_cam: 1  
+
+imu_topic: "/imu"
+image0_topic: "/cam0/image_raw"
+image1_topic: "/cam1/image_raw"
+output_path: "/home/yl/my_project/my_vio/slam_ws/output/"
+
+cam0_calib: "cam0_kannala_brandt.yaml"
+cam1_calib: "cam1_mei.yaml"
+image_width: 2592
+image_height: 1944
+   
+
+# Extrinsic parameter between IMU and Camera.
+estimate_extrinsic: 1   # 0  Have an accurate extrinsic parameters. We will trust the following imu^R_cam, imu^T_cam, don't change it.
+                        # 1  Have an initial guess about extrinsic parameters. We will optimize around your initial guess.
+
+# H30 mini + camera, Kalibr联合标定 imu_april_h30_v2 (30fps全密度采样, 已排除镜面反射干扰)
+# T_ic (cam0 to imu0)，Kalibr报告直接给出，无需再手动求逆
+body_T_cam0: !!opencv-matrix
+   rows: 4
+   cols: 4
+   dt: d
+   data: [-0.02207491, -0.99972733, 0.00761387, 0.03891071,
+           0.99965716, -0.02196483, 0.0142513, 0.01239333,
+           -0.01408018, 0.00792586, 0.99986946, 0.00416461,
+           0, 0, 0, 1]
+
+#Multiple thread support
+multiple_thread: 1
+
+#feature traker paprameters
+max_cnt: 150            # max feature number in feature tracking
+min_dist: 30            # min distance between two features 
+freq: 20                # VIO 处理目标频率(Hz)，相机 30Hz 输入抽帧至 20Hz。0=每帧全处理(相机原始频率)。特征跟踪每帧仍执行，仅门控送入优化器的帧
+F_threshold: 1.0        # ransac threshold (pixel)
+show_track: 1           # publish tracking image as topic
+flow_back: 1            # perform forward and backward optical flow to improve feature tracking accuracy
+
+# high-speed tracking parameters (18m/s+ 固定翼)
+track_scale: 1.0        # 光流/检测工作分辨率比例(相对全分辨率)。KITTI 消融: 0.5 缩图亚像素误差×2 纯劣化(ATE+25%)，改为 1.0
+clahe_track_on: 0       # 跟踪图 CLAHE（1=增强）。KITTI 正交(vel=1): track-only 8.67→22.91 致命，CLAHE 破坏在跟踪路径(污染 vel 外推)，保持 0
+clahe_detect_on: 1      # 检测图 CLAHE（1=增强）。KITTI 正交(vel=1): det-only 8.67→7.42(-14%)，检测增强是干净收益，高速空中低对比度场景保留
+lk_window_size: 21      # LK 搜索窗口尺寸
+lk_max_level: 3         # LK 金字塔层数
+lk_min_success: 10      # 初始猜测跟踪成功数低于此值则冷启动重跑
+lk_use_velocity: 0      # vel 外推已回退删除（2026-08-16 消融结论：mode0 在 7 场景 5 个最优）。此参数现被忽略，保留仅为历史
+
+#debug logging / diagnostics (每次运行在 output_path/log/<时间戳>/ 下生成 5 个 CSV: sensor/tracker/estimator/perf/accuracy)
+debug_log: 1            # 0=关闭，1=开启诊断日志
+debug_log_interval: 1   # 每 N 帧写一行 tracker/estimator/perf (1=每帧，节省磁盘可调大)
+
+#optimization parameters
+max_solver_time: 0.04  # max solver itration time (ms), to guarantee real time
+max_num_iterations: 8   # max solver itrations, to guarantee real time
+keyframe_parallax: 10.0 # keyframe selection threshold (pixel)
+
+#imu parameters       The more accurate parameters you provide, the better performance
+# H30 mini, allan_variance_ros 8h静置结果 ×10 放大(Kalibr wiki建议倍数，补偿静态标定对实际动态/温漂噪声的低估)
+acc_n: 0.009942600649588604          # accelerometer measurement noise standard deviation.
+gyr_n: 0.0009714286638365241         # gyroscope measurement noise standard deviation.
+acc_w: 0.0031737554361667734        # accelerometer bias random work noise standard deviation.
+gyr_w: 0.00002101062930210439       # gyroscope bias random work noise standard deviation.
+g_norm: 9.81007     # gravity magnitude
+
+#unsynchronization parameters
+estimate_td: 1                      # online estimate time offset between camera and imu
+# H30 mini联合标定结果，跟老飞控路线标出的td(-0.1177s)量级/符号一致，交叉验证通过
+td: -0.11452991757438054            # initial value of time offset. unit: s. readed image clock + td = real image clock (IMU clock)
+
+#loop closure parameters
+load_previous_pose_graph: 1        # load and reuse previous pose graph; load from 'pose_graph_save_path'
+pose_graph_save_path: "/home/yl/my_project/my_vio/slam_ws/output/pose_graph/" # save and load path
+save_image: 1                   # save image in pose graph for visualization prupose; you can close this function by setting 0 

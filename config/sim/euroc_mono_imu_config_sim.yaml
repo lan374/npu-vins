@@ -1,0 +1,77 @@
+%YAML:1.0
+
+#common parameters
+#support: 1 imu 1 cam; 1 imu 2 cam: 2 cam;
+imu: 1
+num_of_cam: 1
+
+imu_topic: "/imu"
+image0_topic: "/cam0/image_raw"
+image1_topic: "/cam1/image_raw"
+output_path: "/home/yl/my_project/my_vio/slam_ws/output/sim/"
+
+cam0_calib: "cam0_pinhole_sim.yaml"
+cam1_calib: "cam1_mei.yaml"
+image_width: 2592
+image_height: 1944
+
+
+# Extrinsic parameter between IMU and Camera.
+estimate_extrinsic: 1   # 仿真外参也是初始猜测，跟真机做法保持一致；一旦Phase 2/4定下model.sdf里相机/IMU
+                        # link的真实安装位姿，下面body_T_cam0要跟着改，不能一直用这个占位值
+
+# 占位外参：假设相机严格朝下(nadir)安装在IMU正下方，无旋转偏差，纯Z轴偏移(占位10cm，无实测意义)。
+# Phase 2/4搭好fixedwing/model.sdf后，要按model.sdf里camera link和imu link的实际相对位姿改这里，
+# 不能让这个占位值和SDF实际配置的安装关系对不上——对不上会导致VIO带着错误外参猜测起步。
+#
+# Z轴符号约定(裁判agent复核时从真机标定数据反推确认，2026-08-11)：本项目body系是Z-down
+# (类似FRD惯例)——真机Kalibr标定报告(~/kalibr_data/imu_april_h30_v2-results-imucam.txt)里
+# T_ic旋转矩阵的Z列≈[0,0,1]，即相机光轴对齐body+Z；已知真机相机是下视安装，所以body+Z=朝下；
+# 该约定下真机标定T_z=+0.00416(正值=相机在IMU下方)，跟"装在下方"的物理描述一致。
+# 这份仿真占位值同样按此约定给正值(+0.1=相机在IMU下方10cm)，不要写成负值，否则等于把相机
+# 放到了IMU上方，跟下面的文字描述方向相反。
+body_T_cam0: !!opencv-matrix
+   rows: 4
+   cols: 4
+   dt: d
+   data: [1, 0, 0, 0,
+          0, 1, 0, 0,
+          0, 0, 1, 0.1,
+          0, 0, 0, 1]
+
+#Multiple thread support
+multiple_thread: 1
+
+#feature traker paprameters
+max_cnt: 150
+min_dist: 30
+freq: 10
+F_threshold: 1.0
+show_track: 1
+flow_back: 1
+
+#optimization parameters
+max_solver_time: 0.04
+max_num_iterations: 8
+keyframe_parallax: 10.0
+
+#imu parameters
+# 占位：先沿用真机H30 mini标定出的噪声特性，Phase 4要明确决定是保留这份、还是改用
+# Gazebo IMU插件默认(更干净)的噪声去跑通链路，两种选择都要在debug_notes.md里说清楚理由，
+# 不能含糊——无噪声IMU会让VIO表现比真实情况乐观。
+acc_n: 0.009942600649588604
+gyr_n: 0.0009714286638365241
+acc_w: 0.0031737554361667734
+gyr_w: 0.00002101062930210439
+g_norm: 9.81007
+
+#unsynchronization parameters
+estimate_td: 1
+# 仿真时间戳理论上应该是干净的(前提是gazebo_ros插件按仿真时钟正确发布)，占位给0，
+# Phase 4要实测确认，不能直接沿用真机的-0.1145这个td估计值(那是真机硬件时延，仿真不存在这个问题)。
+td: 0.0
+
+#loop closure parameters
+load_previous_pose_graph: 0        # Phase 6测试R9时按需切换成1，日常先关
+pose_graph_save_path: "/home/yl/my_project/my_vio/slam_ws/output/sim/pose_graph/"
+save_image: 1

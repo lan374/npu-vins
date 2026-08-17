@@ -1,0 +1,15 @@
+<launch>
+  <!-- 免驱动USB相机(UVC)，节点名"cam0"决定了话题是 /cam0/image_raw，
+       跟 euroc_mono_imu_config.yaml 里的 image0_topic 对上，不需要remap -->
+  <node name="cam0" pkg="usb_cam" type="usb_cam_node" output="screen">
+    <param name="video_device" value="/dev/video0" />
+    <param name="image_width" value="2592" />
+    <param name="image_height" value="1944" />
+    <!-- 高分辨率下yuyv原始格式USB2带宽通常扛不住，先用mjpeg；
+         如果打开失败，先用 v4l2 ctl 工具的 list formats ext 参数看看这个摄像头实际支持哪些格式/分辨率组合 -->
+    <param name="pixel_format" value="mjpeg" />
+    <param name="camera_frame_id" value="cam0" />
+    <param name="io_method" value="mmap" />
+    <param name="framerate" value="30" />
+  </node>
+</launch>

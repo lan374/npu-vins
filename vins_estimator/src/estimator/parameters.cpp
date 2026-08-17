@@ -1,0 +1,254 @@
+/*******************************************************
+ * Copyright (C) 2019, Aerial Robotics Group, Hong Kong University of Science and Technology
+ * 
+ * This file is part of VINS.
+ * 
+ * Licensed under the GNU General Public License v3.0;
+ * you may not use this file except in compliance with the License.
+ *******************************************************/
+
+#include "parameters.h"
+#include "../utility/debug_logger.h"
+
+double INIT_DEPTH;
+double MIN_PARALLAX;
+double ACC_N, ACC_W;
+double GYR_N, GYR_W;
+
+std::vector<Eigen::Matrix3d> RIC;
+std::vector<Eigen::Vector3d> TIC;
+
+Eigen::Vector3d G{0.0, 0.0, 9.8};
+
+double BIAS_ACC_THRESHOLD;
+double BIAS_GYR_THRESHOLD;
+double SOLVER_TIME;
+int NUM_ITERATIONS;
+int ESTIMATE_EXTRINSIC;
+int ESTIMATE_TD;
+int ROLLING_SHUTTER;
+std::string EX_CALIB_RESULT_PATH;
+std::string VINS_RESULT_PATH;
+std::string OUTPUT_FOLDER;
+std::string IMU_TOPIC;
+int ROW, COL;
+double TD;
+int NUM_OF_CAM;
+int STEREO;
+int USE_IMU;
+int MULTIPLE_THREAD;
+map<int, Eigen::Vector3d> pts_gt;
+std::string IMAGE0_TOPIC, IMAGE1_TOPIC;
+std::string FISHEYE_MASK;
+std::vector<std::string> CAM_NAMES;
+int MAX_CNT;
+int MIN_DIST;
+double F_THRESHOLD;
+int SHOW_TRACK;
+int FLOW_BACK;
+int FREQ;
+double TRACK_SCALE;
+int LK_WINDOW_SIZE;
+int LK_MAX_LEVEL;
+int LK_MIN_SUCCESS;
+int CLAHE_TRACK_ON;   // 1=跟踪图应用 CLAHE（KITTI: 会污染 vel 外推，一般保持 0）
+int CLAHE_DETECT_ON;  // 1=检测图应用 CLAHE（高速/低对比度场景推荐 1）
+int DEBUG_LOG;
+int DEBUG_LOG_INTERVAL;
+
+
+template <typename T>
+T readParam(ros::NodeHandle &n, std::string name)
+{
+    T ans;
+    if (n.getParam(name, ans))
+    {
+        ROS_INFO_STREAM("Loaded " << name << ": " << ans);
+    }
+    else
+    {
+        ROS_ERROR_STREAM("Failed to load " << name);
+        n.shutdown();
+    }
+    return ans;
+}
+
+void readParameters(std::string config_file)
+{
+    FILE *fh = fopen(config_file.c_str(),"r");
+    if(fh == NULL){
+        ROS_WARN("config_file dosen't exist; wrong config_file path");
+        ROS_BREAK();
+        return;          
+    }
+    fclose(fh);
+
+    cv::FileStorage fsSettings(config_file, cv::FileStorage::READ);
+    if(!fsSettings.isOpened())
+    {
+        std::cerr << "ERROR: Wrong path to settings" << std::endl;
+    }
+
+    fsSettings["image0_topic"] >> IMAGE0_TOPIC;
+    fsSettings["image1_topic"] >> IMAGE1_TOPIC;
+    MAX_CNT = fsSettings["max_cnt"];
+    MIN_DIST = fsSettings["min_dist"];
+    F_THRESHOLD = fsSettings["F_threshold"];
+    SHOW_TRACK = fsSettings["show_track"];
+    FLOW_BACK = fsSettings["flow_back"];
+    // VIO processing frequency: 0 = 加载每一帧 (raw rate), >0 = target Hz
+    if (fsSettings["freq"].empty())
+        FREQ = 0;
+    else
+        FREQ = fsSettings["freq"];
+    if (FREQ < 0)
+        FREQ = 0;
+    ROS_INFO("FREQ: %d", FREQ);
+    if (fsSettings["track_scale"].empty())
+        TRACK_SCALE = 0.5;
+    else
+        TRACK_SCALE = fsSettings["track_scale"];
+    if (TRACK_SCALE <= 0.0 || TRACK_SCALE > 1.0)
+        TRACK_SCALE = 0.5;
+    if (fsSettings["lk_window_size"].empty())
+        LK_WINDOW_SIZE = 21;
+    else
+        LK_WINDOW_SIZE = fsSettings["lk_window_size"];
+    if (fsSettings["lk_max_level"].empty())
+        LK_MAX_LEVEL = 3;
+    else
+        LK_MAX_LEVEL = fsSettings["lk_max_level"];
+    if (fsSettings["lk_min_success"].empty())
+        LK_MIN_SUCCESS = 10;
+    else
+        LK_MIN_SUCCESS = fsSettings["lk_min_success"];
+    if (fsSettings["clahe_track_on"].empty())
+        CLAHE_TRACK_ON = 0;   // 默认 0：跟踪用原始图，避免 CLAHE 污染 vel 外推
+    else
+        CLAHE_TRACK_ON = fsSettings["clahe_track_on"];
+    if (fsSettings["clahe_detect_on"].empty())
+        CLAHE_DETECT_ON = 0;  // 默认 0：检测也用原始图（等价关闭 CLAHE）
+    else
+        CLAHE_DETECT_ON = fsSettings["clahe_detect_on"];
+    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d", 
+             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON);
+
+    // debug logging
+    DEBUG_LOG = fsSettings["debug_log"].empty() ? 0 : (int)fsSettings["debug_log"];
+    DEBUG_LOG_INTERVAL = fsSettings["debug_log_interval"].empty() ? 1 : (int)fsSettings["debug_log_interval"];
+    if (DEBUG_LOG_INTERVAL < 1) DEBUG_LOG_INTERVAL = 1;
+    ROS_INFO("DEBUG_LOG: %d DEBUG_LOG_INTERVAL: %d", DEBUG_LOG, DEBUG_LOG_INTERVAL);
+
+    MULTIPLE_THREAD = fsSettings["multiple_thread"];
+
+    USE_IMU = fsSettings["imu"];
+    printf("USE_IMU: %d\n", USE_IMU);
+    if(USE_IMU)
+    {
+        fsSettings["imu_topic"] >> IMU_TOPIC;
+        printf("IMU_TOPIC: %s\n", IMU_TOPIC.c_str());
+        ACC_N = fsSettings["acc_n"];
+        ACC_W = fsSettings["acc_w"];
+        GYR_N = fsSettings["gyr_n"];
+        GYR_W = fsSettings["gyr_w"];
+        G.z() = fsSettings["g_norm"];
+    }
+
+    SOLVER_TIME = fsSettings["max_solver_time"];
+    NUM_ITERATIONS = fsSettings["max_num_iterations"];
+    MIN_PARALLAX = fsSettings["keyframe_parallax"];
+    MIN_PARALLAX = MIN_PARALLAX / FOCAL_LENGTH;
+
+    fsSettings["output_path"] >> OUTPUT_FOLDER;
+    VINS_RESULT_PATH = OUTPUT_FOLDER + "/vio.csv";
+    std::cout << "result path " << VINS_RESULT_PATH << std::endl;
+    std::ofstream fout(VINS_RESULT_PATH, std::ios::out);
+    fout.close();
+
+    DebugLogger::instance().init();
+
+    ESTIMATE_EXTRINSIC = fsSettings["estimate_extrinsic"];
+    if (ESTIMATE_EXTRINSIC == 2)
+    {
+        ROS_WARN("have no prior about extrinsic param, calibrate extrinsic param");
+        RIC.push_back(Eigen::Matrix3d::Identity());
+        TIC.push_back(Eigen::Vector3d::Zero());
+        EX_CALIB_RESULT_PATH = OUTPUT_FOLDER + "/extrinsic_parameter.csv";
+    }
+    else 
+    {
+        if ( ESTIMATE_EXTRINSIC == 1)
+        {
+            ROS_WARN(" Optimize extrinsic param around initial guess!");
+            EX_CALIB_RESULT_PATH = OUTPUT_FOLDER + "/extrinsic_parameter.csv";
+        }
+        if (ESTIMATE_EXTRINSIC == 0)
+            ROS_WARN(" fix extrinsic param ");
+
+        cv::Mat cv_T;
+        fsSettings["body_T_cam0"] >> cv_T;
+        Eigen::Matrix4d T;
+        cv::cv2eigen(cv_T, T);
+        RIC.push_back(T.block<3, 3>(0, 0));
+        TIC.push_back(T.block<3, 1>(0, 3));
+    } 
+    
+    NUM_OF_CAM = fsSettings["num_of_cam"];
+    printf("camera number %d\n", NUM_OF_CAM);
+
+    if(NUM_OF_CAM != 1 && NUM_OF_CAM != 2)
+    {
+        printf("num_of_cam should be 1 or 2\n");
+        assert(0);
+    }
+
+
+    int pn = config_file.find_last_of('/');
+    std::string configPath = config_file.substr(0, pn);
+    
+    std::string cam0Calib;
+    fsSettings["cam0_calib"] >> cam0Calib;
+    std::string cam0Path = configPath + "/" + cam0Calib;
+    CAM_NAMES.push_back(cam0Path);
+
+    if(NUM_OF_CAM == 2)
+    {
+        STEREO = 1;
+        std::string cam1Calib;
+        fsSettings["cam1_calib"] >> cam1Calib;
+        std::string cam1Path = configPath + "/" + cam1Calib; 
+        //printf("%s cam1 path\n", cam1Path.c_str() );
+        CAM_NAMES.push_back(cam1Path);
+        
+        cv::Mat cv_T;
+        fsSettings["body_T_cam1"] >> cv_T;
+        Eigen::Matrix4d T;
+        cv::cv2eigen(cv_T, T);
+        RIC.push_back(T.block<3, 3>(0, 0));
+        TIC.push_back(T.block<3, 1>(0, 3));
+    }
+
+    INIT_DEPTH = 5.0;
+    BIAS_ACC_THRESHOLD = 0.1;
+    BIAS_GYR_THRESHOLD = 0.1;
+
+    TD = fsSettings["td"];
+    ESTIMATE_TD = fsSettings["estimate_td"];
+    if (ESTIMATE_TD)
+        ROS_INFO_STREAM("Unsynchronized sensors, online estimate time offset, initial td: " << TD);
+    else
+        ROS_INFO_STREAM("Synchronized sensors, fix time offset: " << TD);
+
+    ROW = fsSettings["image_height"];
+    COL = fsSettings["image_width"];
+    ROS_INFO("ROW: %d COL: %d ", ROW, COL);
+
+    if(!USE_IMU)
+    {
+        ESTIMATE_EXTRINSIC = 0;
+        ESTIMATE_TD = 0;
+        printf("no imu, fix extrinsic param; no time offset calibration\n");
+    }
+
+    fsSettings.release();
+}

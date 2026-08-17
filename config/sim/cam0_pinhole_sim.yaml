@@ -1,0 +1,26 @@
+%YAML:1.0
+---
+model_type: PINHOLE
+camera_name: camera
+image_width: 2592
+image_height: 1944
+distortion_parameters:
+   k1: 0.0
+   k2: 0.0
+   p1: 0.0
+   p2: 0.0
+projection_parameters:
+   fx: 2244.7
+   fy: 2244.7
+   cx: 1296.5
+   cy: 972.5
+# 仿真专用配置，不是真机标定结果。
+# fx/fy 由 60° 水平FOV + 2592px 反推：fx = (width/2) / tan(FOV_h/2) = 1296 / tan(30deg) ≈ 2244.7
+# (裁判agent复核时精确算过：1296/tan(30°)=2244.737..，最初写的2244.4有约0.3的算术误差，已改正)
+# Phase 4 裁判agent复核时实测 /cam0/camera_info（libgazebo_ros_camera.so 实际渲染输出）：
+#   K = [2244.7314993, 0, 1296.5, 0, 2244.7314993, 972.5, 0, 0, 1], D = [0,0,0,0,0]
+# 结论：fx/fy 与手算值只差0.03（可忽略），distortion确认为0，证实"无畸变针孔投影"假设成立。
+# 但 cx/cy 用 width/2, height/2 算出来是1296.0/972.0，跟Gazebo实际渲染值(1296.5/972.5)差0.5px——
+# 这是像素中心约定差异（Gazebo按像素中心在0.5取整，不是简单的width/2），不是bug。已按实测值改正
+# cx/cy，让这份配置精确对应实际渲染的相机，不再是纯手算估计值。
+# 真机用的 cam0_kannala_brandt.yaml 是鱼眼畸变模型，跟这份不是一回事，不要混用。
