@@ -336,6 +336,13 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
             if (failed_cnt >= LK_ORB_MIN_FAIL)
             {
                 TicToc t_orb;
+                // 懒初始化 ORB 检测器（参数化，默认=原硬编码值）
+                if (orb_detector.empty())
+                {
+                    int orb_score = (LK_ORB_SCORE_TYPE == 1) ? cv::ORB::FAST_SCORE : cv::ORB::HARRIS_SCORE;
+                    orb_detector = cv::ORB::create(LK_ORB_NFEATURES, (float)LK_ORB_SCALE_FACTOR, LK_ORB_NLEVELS,
+                        31, 0, 2, (cv::ORB::ScoreType)orb_score, 31, LK_ORB_FAST_THRESHOLD);
+                }
                 // 只在失败点邻域做 ORB 检测（掩码），避免全图 ~9ms 开销
                 cv::Mat orb_mask_prev = cv::Mat::zeros(prev_track_img.size(), CV_8UC1);
                 cv::Mat orb_mask_cur = cv::Mat::zeros(cur_track_img.size(), CV_8UC1);
@@ -347,11 +354,10 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
                     cv::circle(orb_mask_prev, p, 24, 255, -1);
                     cv::circle(orb_mask_cur, p, 48, 255, -1);
                 }
-                cv::Ptr<cv::ORB> orb = cv::ORB::create(150, 1.2f, 8, 31, 0, 2, cv::ORB::HARRIS_SCORE, 31, 20);
                 vector<cv::KeyPoint> kp_prev, kp_cur;
                 cv::Mat desc_prev, desc_cur;
-                orb->detectAndCompute(prev_track_img, orb_mask_prev, kp_prev, desc_prev);
-                orb->detectAndCompute(cur_track_img, orb_mask_cur, kp_cur, desc_cur);
+                orb_detector->detectAndCompute(prev_track_img, orb_mask_prev, kp_prev, desc_prev);
+                orb_detector->detectAndCompute(cur_track_img, orb_mask_cur, kp_cur, desc_cur);
 vector<cv::DMatch> good;
                 if (desc_prev.rows >= 8 && desc_cur.rows >= 8)
                     {

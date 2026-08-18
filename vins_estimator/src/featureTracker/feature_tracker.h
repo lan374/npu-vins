@@ -74,6 +74,7 @@ public:
     cv::Mat prev_track_img, cur_track_img; // 跟踪图（CLAHE_TRACK_ON 时增强，否则=cur_work_img）
     cv::Mat cur_detect_img;                // 检测图（CLAHE_DETECT_ON 时增强）
     cv::Ptr<cv::CLAHE> clahe;
+    cv::Ptr<cv::ORB> orb_detector;         // 方案 B：缓存的 ORB 检测器（懒初始化，避免每帧重建）
     vector<cv::Point2f> n_pts;
     vector<cv::Point2f> predict_pts;
     vector<cv::Point2f> predict_pts_debug;

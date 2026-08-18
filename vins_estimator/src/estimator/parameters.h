@@ -81,6 +81,13 @@ extern double LK_HOMOGRAPHY_MIN_INL; // 单应最小内点率（内点/子集点
 // ORB 描述子匹配兜底: LK 失败(succ_num<MIN)时用 ORB 匹配恢复跟踪（方案 B）
 extern int LK_ORB_FALLBACK;   // 1=启用；0=禁用（默认，保持冷启动重跑）
 extern int LK_ORB_MIN_FAIL;   // ORB 恢复触发阈值: 失败点 >= 此值才跑 ORB（默认 8）
+// ORB 检测器内部参数（成本优化消融用，默认值=原硬编码值）
+extern int LK_ORB_NFEATURES;       // 每图最多关键点数（默认 150）
+extern int LK_ORB_NLEVELS;         // 金字塔层数（默认 8；成本优化关键参数）
+extern double LK_ORB_SCALE_FACTOR; // 金字塔缩放因子（默认 1.2）
+extern int LK_ORB_FAST_THRESHOLD;  // FAST 角点响应阈值（默认 20）
+extern double LK_ORB_ROI_MARGIN;   // ROI 裁剪外扩边距（工作坐标系像素，默认 48）
+extern int LK_ORB_SCORE_TYPE;      // 0=HARRIS_SCORE; 1=FAST_SCORE（默认 0）
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;

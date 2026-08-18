@@ -51,6 +51,14 @@ lk_homography: 0
 lk_homography_sub: 40
 lk_homography_th: 3.0
 lk_orb_fallback: 1
+lk_orb_min_fail: 8
+# ORB 检测器内部参数（成本优化消融）
+lk_orb_nfeatures: 150
+lk_orb_nlevels: 8
+lk_orb_scale_factor: 1.2
+lk_orb_fast_threshold: 20
+lk_orb_roi_margin: 48.0
+lk_orb_score_type: 0
 
 #debug logging / diagnostics
 debug_log: 1

@@ -59,6 +59,12 @@ double LK_HOMOGRAPHY_TH;   // 单应 RANSAC 内点阈值 px（默认 3.0）
 double LK_HOMOGRAPHY_MIN_INL; // 单应最小内点率（默认 0.6）
 int LK_ORB_FALLBACK;       // 1=ORB 匹配兜底（默认 0）
 int LK_ORB_MIN_FAIL;       // ORB 恢复触发阈值（默认 8）
+int LK_ORB_NFEATURES;      // ORB 每图最大关键点数（默认 150）
+int LK_ORB_NLEVELS;        // ORB 金字塔层数（默认 8）
+double LK_ORB_SCALE_FACTOR;// ORB 金字塔缩放因子（默认 1.2）
+int LK_ORB_FAST_THRESHOLD; // ORB FAST 角点响应阈值（默认 20）
+double LK_ORB_ROI_MARGIN;  // ORB ROI 裁剪外扩边距 px（默认 48）
+int LK_ORB_SCORE_TYPE;     // ORB 打分类型 0=HARRIS 1=FAST（默认 0）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
 
@@ -160,8 +166,32 @@ void readParameters(std::string config_file)
         LK_ORB_MIN_FAIL = 8;
     else
         LK_ORB_MIN_FAIL = fsSettings["lk_orb_min_fail"];
-    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d", 
-             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL);
+    if (fsSettings["lk_orb_nfeatures"].empty())
+        LK_ORB_NFEATURES = 150;
+    else
+        LK_ORB_NFEATURES = fsSettings["lk_orb_nfeatures"];
+    if (fsSettings["lk_orb_nlevels"].empty())
+        LK_ORB_NLEVELS = 8;
+    else
+        LK_ORB_NLEVELS = fsSettings["lk_orb_nlevels"];
+    if (fsSettings["lk_orb_scale_factor"].empty())
+        LK_ORB_SCALE_FACTOR = 1.2;
+    else
+        LK_ORB_SCALE_FACTOR = fsSettings["lk_orb_scale_factor"];
+    if (fsSettings["lk_orb_fast_threshold"].empty())
+        LK_ORB_FAST_THRESHOLD = 20;
+    else
+        LK_ORB_FAST_THRESHOLD = fsSettings["lk_orb_fast_threshold"];
+    if (fsSettings["lk_orb_roi_margin"].empty())
+        LK_ORB_ROI_MARGIN = 48.0;
+    else
+        LK_ORB_ROI_MARGIN = fsSettings["lk_orb_roi_margin"];
+    if (fsSettings["lk_orb_score_type"].empty())
+        LK_ORB_SCORE_TYPE = 0;
+    else
+        LK_ORB_SCORE_TYPE = fsSettings["lk_orb_score_type"];
+    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d NFEAT: %d NLEVELS: %d SCALE: %f FAST_TH: %d ROI: %f SCORE: %d", 
+             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL, LK_ORB_NFEATURES, LK_ORB_NLEVELS, LK_ORB_SCALE_FACTOR, LK_ORB_FAST_THRESHOLD, LK_ORB_ROI_MARGIN, LK_ORB_SCORE_TYPE);
 
     // debug logging
     DEBUG_LOG = fsSettings["debug_log"].empty() ? 0 : (int)fsSettings["debug_log"];
