@@ -88,6 +88,8 @@ extern double LK_ORB_SCALE_FACTOR; // 金字塔缩放因子（默认 1.2）
 extern int LK_ORB_FAST_THRESHOLD;  // FAST 角点响应阈值（默认 20）
 extern double LK_ORB_ROI_MARGIN;   // ROI 裁剪外扩边距（工作坐标系像素，默认 48）
 extern int LK_ORB_SCORE_TYPE;      // 0=HARRIS_SCORE; 1=FAST_SCORE（默认 0）
+extern int LK_ORB_REFINE;          // 0=直接采用 ORB 匹配点（方案A）；1=ORB 粗恢复后小窗 LK 精修（方案B，默认 0）
+extern int LK_ORB_REFINE_WIN;      // 精修 LK 窗口半径（默认 11）
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;

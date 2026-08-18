@@ -59,7 +59,7 @@ void DebugLogger::init()
                 "cur_time,total_features,tracked_cnt,new_cnt,lost_cnt,"
                 "preprocess_ms,lk_ms,detect_ms,mean_flow_px,cold_start_cnt,reverse_reject,"
                 "rev_rej_dist_avg,rev_rej_dist_median,rev_rej_frac_near,"
-                "h_inliers,h_sub_cnt,h_ms\n");
+                "h_inliers,h_sub_cnt,h_ms,orb_recover_cnt\n");
         openCsv(estimator_f_, "estimator.csv",
                 "header,frame_count,solver_flag,is_key,is_valid,init_status,init_ms,"
                 "scale,gx,gy,gz,solver_iters,solver_ms,parallax,"

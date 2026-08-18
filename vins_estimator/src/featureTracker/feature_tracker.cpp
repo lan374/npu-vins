@@ -343,21 +343,44 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
                     orb_detector = cv::ORB::create(LK_ORB_NFEATURES, (float)LK_ORB_SCALE_FACTOR, LK_ORB_NLEVELS,
                         31, 0, 2, (cv::ORB::ScoreType)orb_score, 31, LK_ORB_FAST_THRESHOLD);
                 }
-                // 只在失败点邻域做 ORB 检测（掩码），避免全图 ~9ms 开销
-                cv::Mat orb_mask_prev = cv::Mat::zeros(prev_track_img.size(), CV_8UC1);
-                cv::Mat orb_mask_cur = cv::Mat::zeros(cur_track_img.size(), CV_8UC1);
+                // ROI 裁剪替代掩码：ORB 掩码不省检测（仍全图扫描金字塔），
+                // 只对失败点邻域包围盒做检测才真正降低面积成本。
+                // 失败点 prev 位置求 bbox，外扩 LK_ORB_ROI_MARGIN(+patchSize/2)，prev/cur 共用同一 ROI。
+                int min_x = work_col, min_y = work_row, max_x = -1, max_y = -1;
                 for (size_t i = 0; i < prev_pts_work.size(); i++)
                 {
                     if (status[i])
                         continue;
-                    cv::Point p(prev_pts_work[i].x, prev_pts_work[i].y);
-                    cv::circle(orb_mask_prev, p, 24, 255, -1);
-                    cv::circle(orb_mask_cur, p, 48, 255, -1);
+                    int px = cvRound(prev_pts_work[i].x);
+                    int py = cvRound(prev_pts_work[i].y);
+                    min_x = std::min(min_x, px);
+                    min_y = std::min(min_y, py);
+                    max_x = std::max(max_x, px);
+                    max_y = std::max(max_y, py);
                 }
+                int roi_margin = cvRound(LK_ORB_ROI_MARGIN) + 15;  // 15 = patchSize/2，防描述子越界
+                min_x = std::max(0, min_x - roi_margin);
+                min_y = std::max(0, min_y - roi_margin);
+                max_x = std::min(work_col - 1, max_x + roi_margin);
+                max_y = std::min(work_row - 1, max_y + roi_margin);
+                cv::Rect orb_roi(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1);
+                cv::Mat prev_roi = prev_track_img(orb_roi);
+                cv::Mat cur_roi = cur_track_img(orb_roi);
                 vector<cv::KeyPoint> kp_prev, kp_cur;
                 cv::Mat desc_prev, desc_cur;
-                orb_detector->detectAndCompute(prev_track_img, orb_mask_prev, kp_prev, desc_prev);
-                orb_detector->detectAndCompute(cur_track_img, orb_mask_cur, kp_cur, desc_cur);
+                orb_detector->detectAndCompute(prev_roi, cv::noArray(), kp_prev, desc_prev);
+                orb_detector->detectAndCompute(cur_roi, cv::noArray(), kp_cur, desc_cur);
+                // 关键点坐标偏移回全图（匹配/恢复循环都用全图坐标）
+                for (auto &k : kp_prev)
+                {
+                    k.pt.x += orb_roi.x;
+                    k.pt.y += orb_roi.y;
+                }
+                for (auto &k : kp_cur)
+                {
+                    k.pt.x += orb_roi.x;
+                    k.pt.y += orb_roi.y;
+                }
 vector<cv::DMatch> good;
                 if (desc_prev.rows >= 8 && desc_cur.rows >= 8)
                     {
@@ -377,6 +400,7 @@ vector<cv::DMatch> good;
                         }
                     }
                 // 对每个被剔除点：找最近 prev ORB 点，取其 cur 匹配覆盖
+                vector<int> refined_idx;
                 for (size_t i = 0; i < prev_pts_work.size(); i++)
                 {
                     if (status[i])
@@ -401,9 +425,30 @@ vector<cv::DMatch> good;
                             cur_pts_work[i] = kp_cur[m.trainIdx].pt;
                             status[i] = 1;
                             orb_recover_cnt++;
+                            refined_idx.push_back((int)i);
                             break;
                         }
                     }
+                }
+                // 方案 B：ORB 粗恢复后，小窗 LK 精修（恢复点是整像素匹配，LK 可收敛到亚像素）。
+                // 精修失败则回退 ORB 恢复点（保持 status=1）。
+                if (LK_ORB_REFINE && !refined_idx.empty())
+                {
+                    vector<cv::Point2f> rf_prev, rf_cur;
+                    for (int idx : refined_idx)
+                    {
+                        rf_prev.push_back(prev_pts_work[idx]);
+                        rf_cur.push_back(cur_pts_work[idx]);
+                    }
+                    vector<uchar> rf_status;
+                    vector<float> rf_err;
+                    cv::calcOpticalFlowPyrLK(prev_track_img, cur_track_img, rf_prev, rf_cur, rf_status, rf_err,
+                        cv::Size(LK_ORB_REFINE_WIN, LK_ORB_REFINE_WIN), 1,
+                        cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 30, 0.01),
+                        cv::OPTFLOW_USE_INITIAL_FLOW);
+                    for (size_t k = 0; k < rf_status.size(); k++)
+                        if (rf_status[k])
+                            cur_pts_work[refined_idx[k]] = rf_cur[k];
                 }
                 h_reproj_ms = t_orb.toc();
             }

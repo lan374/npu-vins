@@ -59,6 +59,8 @@ lk_orb_scale_factor: 1.2
 lk_orb_fast_threshold: 20
 lk_orb_roi_margin: 48.0
 lk_orb_score_type: 0
+lk_orb_refine: 0
+lk_orb_refine_win: 11
 
 #debug logging / diagnostics
 debug_log: 1
