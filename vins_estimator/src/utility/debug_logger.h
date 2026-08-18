@@ -67,7 +67,9 @@ class DebugLogger
 
     bool enabled_ = false;
     int interval_ = 1;
-    int frame_counter_ = 0;
+    int tracker_counter_ = 0;
+    int estimator_counter_ = 0;
+    int perf_counter_ = 0;
     std::string dir_;
     std::mutex mu_;
     std::ofstream sensor_f_, tracker_f_, estimator_f_, perf_f_, accuracy_f_;

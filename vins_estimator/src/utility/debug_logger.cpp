@@ -119,7 +119,7 @@ void DebugLogger::logTracker(double cur_time, int total_features, int tracked_cn
                              int h_inliers, int h_sub_cnt, double h_ms, int orb_recover_cnt)
 {
     if (!enabled_) return;
-    if ((frame_counter_++ % interval_) != 0) return;
+    if ((tracker_counter_++ % interval_) != 0) return;
     std::lock_guard<std::mutex> lock(mu_);
     tracker_f_ << cur_time << ',' << total_features << ',' << tracked_cnt << ',' << new_cnt
                << ',' << lost_cnt << ',' << preprocess_ms << ',' << lk_ms << ',' << detect_ms
@@ -136,7 +136,7 @@ void DebugLogger::logEstimator(double header, int frame_count, int solver_flag, 
                                double td, int feature_count, int outlier_cnt)
 {
     if (!enabled_) return;
-    if ((frame_counter_++ % interval_) != 0) return;
+    if ((estimator_counter_++ % interval_) != 0) return;
     std::lock_guard<std::mutex> lock(mu_);
     estimator_f_ << header << ',' << frame_count << ',' << solver_flag << ',' << is_key
                  << ',' << is_valid << ',' << init_status << ',' << init_ms << ',' << scale
@@ -151,7 +151,7 @@ void DebugLogger::logPerf(double header, double e2e_ms, double track_ms, double 
                           double cpu_user_ms, double cpu_sys_ms)
 {
     if (!enabled_) return;
-    if ((frame_counter_++ % interval_) != 0) return;
+    if ((perf_counter_++ % interval_) != 0) return;
     std::lock_guard<std::mutex> lock(mu_);
     perf_f_ << header << ',' << e2e_ms << ',' << track_ms << ',' << process_ms
             << ',' << solver_ms << ',' << marginalization_ms << ',' << cpu_user_ms << ',' << cpu_sys_ms << '\n';

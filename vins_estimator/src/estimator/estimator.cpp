@@ -1053,7 +1053,8 @@ bool Estimator::failureDetection()
 void Estimator::optimization()
 {
     TicToc t_whole, t_prepare;
-    last_marginalization_ms = 0.0;
+    // -1 表示本次 optimization 尚未进入滑窗边缘化（例如窗口尚未填满）。
+    last_marginalization_ms = -1.0;
     vector2double();
 
     ceres::Problem problem;
