@@ -1,0 +1,16 @@
+%YAML:1.0
+---
+model_type: PINHOLE
+camera_name: midair_down
+image_width: 1024
+image_height: 1024
+distortion_parameters:
+   k1: 0.0
+   k2: 0.0
+   p1: 0.0
+   p2: 0.0
+projection_parameters:
+   fx: 512.0
+   fy: 512.0
+   cx: 511.5
+   cy: 511.5
