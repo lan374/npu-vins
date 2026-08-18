@@ -50,6 +50,18 @@ lk_window_size: 21      # LK 搜索窗口尺寸
 lk_max_level: 3         # LK 金字塔层数
 lk_min_success: 10      # 初始猜测跟踪成功数低于此值则冷启动重跑
 lk_use_velocity: 0      # vel 外推已回退删除（2026-08-16 消融结论：mode0 在 7 场景 5 个最优）。此参数现被忽略，保留仅为历史
+# ORB 描述子匹配兜底（方案 B，2026-08-18 消融采纳）
+# UZH-FPV indoor_45_2 消融: 开启后 ATE 3.48→1.44m，ORB 增量成本 4.7→2.5ms (ROI 裁剪 + nlevels=3)
+lk_orb_fallback: 1      # 1=反向校验剔除点用 ORB/BRIEF 匹配恢复；0=禁用（冷启动重跑）
+lk_orb_min_fail: 8      # ORB 恢复触发阈值: 失败点 >= 此值才跑（大场景可调高省算力，小场景调低更稳）
+lk_orb_nfeatures: 150   # ORB 每图最大关键点数
+lk_orb_nlevels: 3       # ORB 金字塔层数（消融最优；4 层异常劣化 3.18m，勿用）
+lk_orb_scale_factor: 1.2
+lk_orb_fast_threshold: 20
+lk_orb_roi_margin: 48.0 # ROI 裁剪外扩边距 px（失败点 bbox 四周）
+lk_orb_score_type: 0    # 0=HARRIS(推荐)；1=FAST(消融劣化 2.47m，勿用)
+lk_orb_refine: 0        # 0=直接采用 ORB 匹配点(推荐)；1=ORB 后小窗 LK 精修(消融劣化 2.06m，勿用)
+lk_orb_refine_win: 11
 
 #debug logging / diagnostics (每次运行在 output_path/log/<时间戳>/ 下生成 5 个 CSV: sensor/tracker/estimator/perf/accuracy)
 debug_log: 1            # 0=关闭，1=开启诊断日志
