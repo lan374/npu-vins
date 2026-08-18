@@ -69,6 +69,20 @@
 | `lk_orb_roi_margin` | 48.0 | ROI 裁剪外扩边距 px |
 | `lk_orb_refine_win` | 11 | 精修 LK 窗口（仅 refine=1 生效，已弃用） |
 
+## 6. ORB 成本开关（r3 基础上，seed=42）
+
+离线入口：`uzh_offline_test`，数据：`indoor_45_2`，ATE 为 `tum_ape --no-scale` RMSE。
+`lk_ms` 和 `orb_recover_cnt` 为 `tracker.csv` 全部 1965 帧的平均值。
+
+| 取值 | 配置 | ATE (m) | avg lk_ms (ms) | avg orb_recover_cnt | 说明 |
+|---|---|---:|---:|---:|---|
+| downsample=0, interval=0 | r3（当前源码重跑） | **1.441** | **7.124** | 0.396 | 当前基线 |
+| downsample=1, interval=0 | r3d1（坐标映射修正后重跑） | 2.756 | 3.609 | 0.642 | ROI 0.5x 检测，精度明显劣化 |
+| downsample=0, interval=2 | r3i2（当前源码重跑） | 1.880 | 4.347 | 0.215 | 每 2 帧最多触发一次，精度劣化 |
+| downsample=0, interval=3 | r3i3（当前源码重跑） | 2.564 | 3.412 | 0.137 | 每 3 帧最多触发一次，精度明显劣化 |
+
+**结论**：两个成本开关都能降低平均 LK/ORB 路径成本，但在该高速序列上造成明显 ATE 劣化；当前生产配置保持 `lk_orb_downsample: 0`、`lk_orb_interval: 0`。本轮不采用组合配置。两个参数保留为最后备选项，后续只有在加入精度补偿或更强触发判据后才重新评估。所有复跑使用同一新编译二进制，并串行执行；脚本通过 lock 防止固定 ROS 节点名导致实验互相 shutdown。
+
 ---
 
 ## 最终选型（生产配置 `my_device/euroc_mono_imu_config.yaml`）
@@ -84,6 +98,8 @@ lk_orb_roi_margin: 48.0
 lk_orb_score_type: 0     # HARRIS
 lk_orb_refine: 0         # 直接采用
 lk_orb_refine_win: 11
+lk_orb_downsample: 0  # ROI 降采样关闭；消融后保持精度优先
+lk_orb_interval: 0    # 不降频；消融后保持恢复能力
 ```
 
 **对比**：ATE 1.995 → **1.441m（-28%）**；lk_ms 11.0 → **6.9ms（-37%）**；ORB 增量成本 4.7 → **2.5ms/触发帧**。
