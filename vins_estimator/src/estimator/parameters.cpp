@@ -67,6 +67,8 @@ double LK_ORB_ROI_MARGIN;  // ORB ROI 裁剪外扩边距 px（默认 48）
 int LK_ORB_SCORE_TYPE;     // ORB 打分类型 0=HARRIS 1=FAST（默认 0）
 int LK_ORB_REFINE;         // 1=ORB 恢复后小窗 LK 精修（默认 0）
 int LK_ORB_REFINE_WIN;     // 精修 LK 窗口半径（默认 11）
+int LK_ORB_DOWNSAMPLE;     // ROI ORB 检测是否降采样（默认 0）
+int LK_ORB_INTERVAL;       // ORB 触发帧间隔（默认 0）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
 
@@ -200,8 +202,16 @@ void readParameters(std::string config_file)
         LK_ORB_REFINE_WIN = 11;
     else
         LK_ORB_REFINE_WIN = fsSettings["lk_orb_refine_win"];
-    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d NFEAT: %d NLEVELS: %d SCALE: %f FAST_TH: %d ROI: %f SCORE: %d REFINE: %d REFINE_WIN: %d", 
-             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL, LK_ORB_NFEATURES, LK_ORB_NLEVELS, LK_ORB_SCALE_FACTOR, LK_ORB_FAST_THRESHOLD, LK_ORB_ROI_MARGIN, LK_ORB_SCORE_TYPE, LK_ORB_REFINE, LK_ORB_REFINE_WIN);
+    if (fsSettings["lk_orb_downsample"].empty())
+        LK_ORB_DOWNSAMPLE = 0;  // 默认 0：关闭（ROI 原分辨率检测，保持 r3 行为）
+    else
+        LK_ORB_DOWNSAMPLE = fsSettings["lk_orb_downsample"];
+    if (fsSettings["lk_orb_interval"].empty())
+        LK_ORB_INTERVAL = 0;  // 默认 0：关闭（每帧可触发）
+    else
+        LK_ORB_INTERVAL = fsSettings["lk_orb_interval"];
+    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d NFEAT: %d NLEVELS: %d SCALE: %f FAST_TH: %d ROI: %f SCORE: %d REFINE: %d REFINE_WIN: %d DOWNSAMPLE: %d INTERVAL: %d",
+             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL, LK_ORB_NFEATURES, LK_ORB_NLEVELS, LK_ORB_SCALE_FACTOR, LK_ORB_FAST_THRESHOLD, LK_ORB_ROI_MARGIN, LK_ORB_SCORE_TYPE, LK_ORB_REFINE, LK_ORB_REFINE_WIN, LK_ORB_DOWNSAMPLE, LK_ORB_INTERVAL);
 
     // debug logging
     DEBUG_LOG = fsSettings["debug_log"].empty() ? 0 : (int)fsSettings["debug_log"];

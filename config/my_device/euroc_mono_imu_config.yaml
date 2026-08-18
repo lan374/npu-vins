@@ -62,6 +62,8 @@ lk_orb_roi_margin: 48.0 # ROI 裁剪外扩边距 px（失败点 bbox 四周）
 lk_orb_score_type: 0    # 0=HARRIS(推荐)；1=FAST(消融劣化 2.47m，勿用)
 lk_orb_refine: 0        # 0=直接采用 ORB 匹配点(推荐)；1=ORB 后小窗 LK 精修(消融劣化 2.06m，勿用)
 lk_orb_refine_win: 11
+lk_orb_downsample: 0    # ROI ORB 检测不降采样（保持精度）
+lk_orb_interval: 0      # ORB 不降频（保持恢复能力）
 
 #debug logging / diagnostics (每次运行在 output_path/log/<时间戳>/ 下生成 5 个 CSV: sensor/tracker/estimator/perf/accuracy)
 debug_log: 1            # 0=关闭，1=开启诊断日志

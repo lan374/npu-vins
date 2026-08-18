@@ -52,7 +52,7 @@ class DebugLogger
                       double ba_x, double ba_y, double ba_z, double bg_x, double bg_y, double bg_z,
                       double td, int feature_count, int outlier_cnt);
     // perf.csv
-    void logPerf(double header, double e2e_ms, double track_ms, double process_ms, double solver_ms,
+    void logPerf(double header, double e2e_ms, double track_ms, double process_ms, double solver_ms, double marginalization_ms,
                  double cpu_user_ms, double cpu_sys_ms);
     // accuracy.csv (KITTI dataset test entries; raw est+gt poses for offline evo)
     void logAccuracy(int frame_idx, double ts,

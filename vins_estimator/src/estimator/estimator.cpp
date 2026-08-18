@@ -620,8 +620,8 @@ void Estimator::logEstimatorPerf(const map<int, vector<pair<int, Eigen::Matrix<d
     getrusage(RUSAGE_SELF, &ru);
     double cpu_user_ms = ru.ru_utime.tv_sec * 1000.0 + ru.ru_utime.tv_usec / 1000.0;
     double cpu_sys_ms = ru.ru_stime.tv_sec * 1000.0 + ru.ru_stime.tv_usec / 1000.0;
-    DebugLogger::instance().logPerf(header, e2e_ms, last_track_ms, last_process_ms, last_solver_ms,
-                                    cpu_user_ms, cpu_sys_ms);
+    DebugLogger::instance().logPerf(header, e2e_ms, last_track_ms, last_process_ms, last_solver_ms, last_marginalization_ms,
+                                     cpu_user_ms, cpu_sys_ms);
 }
 
 bool Estimator::initialStructure()
@@ -1053,6 +1053,7 @@ bool Estimator::failureDetection()
 void Estimator::optimization()
 {
     TicToc t_whole, t_prepare;
+    last_marginalization_ms = 0.0;
     vector2double();
 
     ceres::Problem problem;
@@ -1162,7 +1163,9 @@ void Estimator::optimization()
     ceres::Solver::Options options;
 
     options.linear_solver_type = ceres::DENSE_SCHUR;
-    //options.num_threads = 2;
+    // 固定离线基线的 Ceres 求解顺序；VINS 的 multiple_thread=0 不会限制 Ceres 内部线程。
+    options.num_threads = 1;
+    options.num_linear_solver_threads = 1;
     options.trust_region_strategy_type = ceres::DOGLEG;
     options.max_num_iterations = NUM_ITERATIONS;
     //options.use_explicit_schur_complement = true;
@@ -1374,6 +1377,7 @@ void Estimator::optimization()
         }
     }
     //printf("whole marginalization costs: %f \n", t_whole_marginalization.toc());
+    last_marginalization_ms = t_whole_marginalization.toc();
     //printf("whole time for ceres: %f \n", t_whole.toc());
 }
 

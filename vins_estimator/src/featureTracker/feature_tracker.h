@@ -75,6 +75,8 @@ public:
     cv::Mat cur_detect_img;                // 检测图（CLAHE_DETECT_ON 时增强）
     cv::Ptr<cv::CLAHE> clahe;
     cv::Ptr<cv::ORB> orb_detector;         // 方案 B：缓存的 ORB 检测器（懒初始化，避免每帧重建）
+    int orb_frame_cnt;                     // 方案 B：帧计数器（LK_ORB_INTERVAL 触发降频用，trackImage 每调用 +1）
+    int orb_last_trigger_cnt;              // 方案 B：上次 ORB 触发时的帧计数值
     vector<cv::Point2f> n_pts;
     vector<cv::Point2f> predict_pts;
     vector<cv::Point2f> predict_pts_debug;

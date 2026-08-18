@@ -54,6 +54,8 @@ FeatureTracker::FeatureTracker()
     n_id = 0;
     hasPrediction = false;
     clahe = cv::createCLAHE(3.0, cv::Size(8, 8));
+    orb_frame_cnt = 0;
+    orb_last_trigger_cnt = -10000;  // 大负值保证 LK_ORB_INTERVAL 下首帧可触发
 }
 
 void FeatureTracker::setMask()
@@ -190,6 +192,7 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
     work_row = cvRound(row * TRACK_SCALE);
     work_col = cvRound(col * TRACK_SCALE);
     cv::Mat rightImg = _img1;
+    orb_frame_cnt++;  // 方案 B：帧计数（LK_ORB_INTERVAL 触发降频用）
 
     TicToc t_preprocess;
     cv::resize(cur_img, cur_work_img, cv::Size(work_col, work_row), 0, 0, cv::INTER_LINEAR);
@@ -333,7 +336,10 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
             for (size_t i = 0; i < status.size(); i++)
                 if (!status[i])
                     failed_cnt++;
-            if (failed_cnt >= LK_ORB_MIN_FAIL)
+            // 方案 B：触发降频（LK_ORB_INTERVAL>0 时连续触发帧间至少间隔 N 帧）。
+            // 间隔内被跳过的失败点 status 保持 0（不恢复），用原 LK 结果。
+            bool orb_interval_ok = (LK_ORB_INTERVAL <= 0) || (orb_frame_cnt - orb_last_trigger_cnt >= LK_ORB_INTERVAL);
+            if (failed_cnt >= LK_ORB_MIN_FAIL && orb_interval_ok)
             {
                 TicToc t_orb;
                 // 懒初始化 ORB 检测器（参数化，默认=原硬编码值）
@@ -366,18 +372,46 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
                 cv::Rect orb_roi(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1);
                 cv::Mat prev_roi = prev_track_img(orb_roi);
                 cv::Mat cur_roi = cur_track_img(orb_roi);
+                double prev_roi_scale_x = 1.0, prev_roi_scale_y = 1.0;
+                double cur_roi_scale_x = 1.0, cur_roi_scale_y = 1.0;
+                // 方案 B：ROI 子图 0.5x 降采样后检测（LK_ORB_DOWNSAMPLE=1）。
+                // 检测面积降到 1/4，ORB 金字塔检测成本近似减半以上；patchSize=31 在 0.5x 图上
+                // 覆盖原图 62px 区域，描述子尺度略大但匹配仍在同一缩放下进行，可接受。
+                if (LK_ORB_DOWNSAMPLE)
+                {
+                    cv::Mat prev_roi_ds, cur_roi_ds;
+                    cv::resize(prev_roi, prev_roi_ds, cv::Size(), 0.5, 0.5, cv::INTER_LINEAR);
+                    cv::resize(cur_roi, cur_roi_ds, cv::Size(), 0.5, 0.5, cv::INTER_LINEAR);
+                    prev_roi_scale_x = static_cast<double>(prev_roi.cols) / prev_roi_ds.cols;
+                    prev_roi_scale_y = static_cast<double>(prev_roi.rows) / prev_roi_ds.rows;
+                    cur_roi_scale_x = static_cast<double>(cur_roi.cols) / cur_roi_ds.cols;
+                    cur_roi_scale_y = static_cast<double>(cur_roi.rows) / cur_roi_ds.rows;
+                    prev_roi = prev_roi_ds;
+                    cur_roi = cur_roi_ds;
+                }
                 vector<cv::KeyPoint> kp_prev, kp_cur;
                 cv::Mat desc_prev, desc_cur;
                 orb_detector->detectAndCompute(prev_roi, cv::noArray(), kp_prev, desc_prev);
                 orb_detector->detectAndCompute(cur_roi, cv::noArray(), kp_cur, desc_cur);
-                // 关键点坐标偏移回全图（匹配/恢复循环都用全图坐标）
+                // 关键点坐标缩放回 ROI 全分辨率后偏移回全图（匹配/恢复循环都用全图坐标）
                 for (auto &k : kp_prev)
                 {
+                    if (LK_ORB_DOWNSAMPLE)
+                    {
+                        // 使用实际 resize 尺寸做像素中心逆映射，覆盖奇数 ROI 的舍入情况。
+                        k.pt.x = static_cast<float>((k.pt.x + 0.5) * prev_roi_scale_x - 0.5);
+                        k.pt.y = static_cast<float>((k.pt.y + 0.5) * prev_roi_scale_y - 0.5);
+                    }
                     k.pt.x += orb_roi.x;
                     k.pt.y += orb_roi.y;
                 }
                 for (auto &k : kp_cur)
                 {
+                    if (LK_ORB_DOWNSAMPLE)
+                    {
+                        k.pt.x = static_cast<float>((k.pt.x + 0.5) * cur_roi_scale_x - 0.5);
+                        k.pt.y = static_cast<float>((k.pt.y + 0.5) * cur_roi_scale_y - 0.5);
+                    }
                     k.pt.x += orb_roi.x;
                     k.pt.y += orb_roi.y;
                 }
@@ -450,6 +484,8 @@ vector<cv::DMatch> good;
                         if (rf_status[k])
                             cur_pts_work[refined_idx[k]] = rf_cur[k];
                 }
+                // ORB 尝试完成后更新间隔计数；interval 限制的是昂贵检测尝试频率。
+                orb_last_trigger_cnt = orb_frame_cnt;
                 h_reproj_ms = t_orb.toc();
             }
         }

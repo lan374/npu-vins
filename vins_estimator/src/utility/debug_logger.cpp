@@ -65,7 +65,7 @@ void DebugLogger::init()
                 "scale,gx,gy,gz,solver_iters,solver_ms,parallax,"
                 "ba_x,ba_y,ba_z,bg_x,bg_y,bg_z,td,feature_count,outlier_cnt\n");
         openCsv(perf_f_, "perf.csv",
-                "header,e2e_ms,track_ms,process_ms,solver_ms,cpu_user_ms,cpu_sys_ms\n");
+                "header,e2e_ms,track_ms,process_ms,solver_ms,marginalization_ms,cpu_user_ms,cpu_sys_ms\n");
         openCsv(accuracy_f_, "accuracy.csv",
                 "frame_idx,ts,e_tx,e_ty,e_tz,e_qx,e_qy,e_qz,e_qw,"
                 "g_tx,g_ty,g_tz,drift_m,rel_m\n");
@@ -147,14 +147,14 @@ void DebugLogger::logEstimator(double header, int frame_count, int solver_flag, 
                  << ',' << td << ',' << feature_count << ',' << outlier_cnt << '\n';
 }
 
-void DebugLogger::logPerf(double header, double e2e_ms, double track_ms, double process_ms, double solver_ms,
+void DebugLogger::logPerf(double header, double e2e_ms, double track_ms, double process_ms, double solver_ms, double marginalization_ms,
                           double cpu_user_ms, double cpu_sys_ms)
 {
     if (!enabled_) return;
     if ((frame_counter_++ % interval_) != 0) return;
     std::lock_guard<std::mutex> lock(mu_);
     perf_f_ << header << ',' << e2e_ms << ',' << track_ms << ',' << process_ms
-            << ',' << solver_ms << ',' << cpu_user_ms << ',' << cpu_sys_ms << '\n';
+            << ',' << solver_ms << ',' << marginalization_ms << ',' << cpu_user_ms << ',' << cpu_sys_ms << '\n';
 }
 
 void DebugLogger::logAccuracy(int frame_idx, double ts,

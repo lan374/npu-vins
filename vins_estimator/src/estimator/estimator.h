@@ -153,6 +153,7 @@ class Estimator
     double last_init_scale = 0.0;
     double last_process_ms = 0.0;
     double last_track_ms = 0.0;
+    double last_marginalization_ms = 0.0;
 
     vector<Vector3d> point_cloud;
     vector<Vector3d> margin_cloud;

@@ -90,6 +90,8 @@ extern double LK_ORB_ROI_MARGIN;   // ROI 裁剪外扩边距（工作坐标系�
 extern int LK_ORB_SCORE_TYPE;      // 0=HARRIS_SCORE; 1=FAST_SCORE（默认 0）
 extern int LK_ORB_REFINE;          // 0=直接采用 ORB 匹配点（方案A）；1=ORB 粗恢复后小窗 LK 精修（方案B，默认 0）
 extern int LK_ORB_REFINE_WIN;      // 精修 LK 窗口半径（默认 11）
+extern int LK_ORB_DOWNSAMPLE;      // 1=ROI 子图 0.5x 降采样后 ORB 检测，关键点坐标 x2 放大回全图（成本优化，默认 0=关闭保持原行为）
+extern int LK_ORB_INTERVAL;        // ORB 触发最小帧间隔 N：连续触发帧间至少间隔 N 帧（默认 0=关闭，逐帧可触发）
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;
