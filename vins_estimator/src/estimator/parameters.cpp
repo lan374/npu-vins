@@ -219,7 +219,8 @@ void readParameters(std::string config_file)
         CERES_NUM_THREADS = fsSettings["ceres_num_threads"];
     // 新特征检测降采样：默认 1.0 全分辨率（行为不变）；0.5 半分辨率检测（面积1/4，坐标放大回全图）
     // 【负结果 2026-08-19】detect_scale=0.5 实测 ATE 1.44→2.24（超精度红线），
-    // detect_ms 4.92→0.87ms(-82%) 但 new_cnt 45→40(-11%)，掩码圆半径未随缩放导致分布稀疏化。
+    // detect_ms 4.92→0.87ms(-82%) 但 new_cnt 45→40(-11%)；掩码已随图等比缩放保持分布密度，
+    // new_cnt 下降更可能来自 INTER_AREA 平滑削弱角点响应（缩图信息损失）。
     // 结论：精度损失大于算力收益，不采用，参数保留供生产极端场景探索。
     if (fsSettings["detect_scale"].empty())
         DETECT_SCALE = 1.0;
