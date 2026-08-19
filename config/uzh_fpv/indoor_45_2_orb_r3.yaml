@@ -43,7 +43,7 @@ flow_back: 1
 track_scale: 1.0
 clahe_track_on: 0
 clahe_detect_on: 0
-lk_window_size: 21
+lk_window_size: 17
 lk_max_level: 3
 lk_min_success: 10
 # 方案 A：单应预对齐（0=关闭保持原行为；1=开启，粗 LK 子集拟合帧间单应作全量 LK 初始猜测）

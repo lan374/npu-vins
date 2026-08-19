@@ -130,7 +130,7 @@ void readParameters(std::string config_file)
     if (TRACK_SCALE <= 0.0 || TRACK_SCALE > 1.0)
         TRACK_SCALE = 0.5;
     if (fsSettings["lk_window_size"].empty())
-        LK_WINDOW_SIZE = 21;
+        LK_WINDOW_SIZE = 21;  // 默认21=历史稳定值；17仅在UZH-FPV r3配置验证过(indoor -7.5% ATE)，Euroc等配置显式写21防静默继承
     else
         LK_WINDOW_SIZE = fsSettings["lk_window_size"];
     if (fsSettings["lk_max_level"].empty())

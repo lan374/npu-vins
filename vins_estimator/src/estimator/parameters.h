@@ -66,7 +66,7 @@ extern int FLOW_BACK;
 extern int FREQ;  // VIO processing frequency (Hz), 0 = process every frame as-is
 // high-speed tracking: working resolution scale + LK params
 extern double TRACK_SCALE;
-extern int LK_WINDOW_SIZE;
+extern int LK_WINDOW_SIZE;         // LK 光流搜索窗口边长(px, 默认21)：UZH-FPV r3 配置已改 17(indoor -7.5% ATE, outdoor无劣化)；Euroc 等配置显式写 21 防静默继承
 extern int LK_MAX_LEVEL;
 extern int LK_MIN_SUCCESS;
 // CLAHE 双开关：跟踪图与检测图分开控制（KITTI 消融：CLAHE 作用在跟踪图会污染 vel 外推，
