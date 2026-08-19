@@ -1165,9 +1165,10 @@ void Estimator::optimization()
 
     options.linear_solver_type = ceres::DENSE_SCHUR;
     // Ceres 求解线程数（可调参数）：
-    // - 离线确定性实验/ATE 复现对比必须用 1（多线程改变求和顺序，ATE 会在
-    //   1.44/1.94m 间波动，已实测确认）；
-    // - 生产实时运行可设 2~4 换取 solver 提速，代价是结果不可逐位复现。
+    // - 离线确定性实验/ATE 复现对比必须用 1（多线程改变求和顺序，结果不可逐位复现，
+    //   实测 4 线程 ATE 1.44→2.76m，精度仍在预算内但无法位级复现）；
+    // - 生产实时运行可设 2~4 换取 solver 提速（实测 4 线程 solver 均值 -36%，
+    //   e2e P95 43.9→35.3ms），代价是结果不可逐位复现。
     // 单位：线程数；推荐范围 1~4；调大→更快但不可复现，调小→慢但确定。
     options.num_threads = CERES_NUM_THREADS;
     options.num_linear_solver_threads = CERES_NUM_THREADS;
