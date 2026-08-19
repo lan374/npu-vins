@@ -94,6 +94,7 @@ extern int LK_ORB_DOWNSAMPLE;      // 1=ROI 子图 0.5x 降采样后 ORB 检测�
 extern int LK_ORB_INTERVAL;        // ORB 触发最小帧间隔 N：连续触发帧间至少间隔 N 帧（默认 0=关闭，逐帧可触发）
 extern int CERES_NUM_THREADS;      // Ceres 求解线程数：1=确定性（离线消融必须），2~4=生产提速（不可复现）
 extern double DETECT_SCALE;        // 新特征检测降采样倍率(0.25~1.0)：0.5=半分辨率检测，面积1/4、耗时约1/4（默认1.0=全分辨率）
+extern double LK_ORB_MATCH_RADIUS; // ORB 恢复搜索半径(工作系像素, 默认8.0)：失败点找最近prev ORB点的最大距离
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;

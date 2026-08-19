@@ -71,6 +71,7 @@ int LK_ORB_DOWNSAMPLE;     // ROI ORB 检测是否降采样（默认 0）
 int LK_ORB_INTERVAL;       // ORB 触发帧间隔（默认 0）
 int CERES_NUM_THREADS;     // Ceres 求解线程数（默认 1=确定性）
 double DETECT_SCALE;       // 新特征检测降采样倍率（默认 1.0=全分辨率，负结果保留参数）
+double LK_ORB_MATCH_RADIUS; // ORB 恢复搜索半径（工作系像素，默认 8.0）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
 
@@ -226,6 +227,11 @@ void readParameters(std::string config_file)
         DETECT_SCALE = 1.0;
     else
         DETECT_SCALE = fsSettings["detect_scale"];
+    // ORB 恢复搜索半径：默认 8.0（原硬编码）；增大可覆盖更多失败点（命中率↑），但点距大可能错配
+    if (fsSettings["lk_orb_match_radius"].empty())
+        LK_ORB_MATCH_RADIUS = 8.0;
+    else
+        LK_ORB_MATCH_RADIUS = fsSettings["lk_orb_match_radius"];
     ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d NFEAT: %d NLEVELS: %d SCALE: %f FAST_TH: %d ROI: %f SCORE: %d REFINE: %d REFINE_WIN: %d DOWNSAMPLE: %d INTERVAL: %d CERES_THREADS: %d DETECT_SCALE: %f",
              TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL, LK_ORB_NFEATURES, LK_ORB_NLEVELS, LK_ORB_SCALE_FACTOR, LK_ORB_FAST_THRESHOLD, LK_ORB_ROI_MARGIN, LK_ORB_SCORE_TYPE, LK_ORB_REFINE, LK_ORB_REFINE_WIN, LK_ORB_DOWNSAMPLE, LK_ORB_INTERVAL, CERES_NUM_THREADS, DETECT_SCALE);
 

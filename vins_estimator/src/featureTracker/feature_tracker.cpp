@@ -451,7 +451,7 @@ vector<cv::DMatch> good;
                             best_k = (int)k;
                         }
                     }
-                    if (best_k < 0 || best_d > 8.0f * TRACK_SCALE)
+                    if (best_k < 0 || best_d > LK_ORB_MATCH_RADIUS * TRACK_SCALE)
                         continue;
                     for (auto &m : good)
                     {
