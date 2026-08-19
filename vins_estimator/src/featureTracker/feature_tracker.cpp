@@ -229,6 +229,7 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
     double rev_rej_dist_avg = 0.0, rev_rej_dist_median = 0.0, rev_rej_frac_near = 0.0;
     int h_inliers = 0, h_sub_cnt = 0;
     double h_reproj_ms = 0.0;
+    double orb_ms = 0.0;
     cv::Mat h_homography;
 
     if (prev_pts.size() > 0)
@@ -486,7 +487,7 @@ vector<cv::DMatch> good;
                 }
                 // ORB 尝试完成后更新间隔计数；interval 限制的是昂贵检测尝试频率。
                 orb_last_trigger_cnt = orb_frame_cnt;
-                h_reproj_ms = t_orb.toc();
+                orb_ms = t_orb.toc();
             }
         }
 
@@ -673,7 +674,7 @@ vector<cv::DMatch> good;
                                        lost_cnt, preprocess_ms, lk_ms, detect_ms, mean_flow_px,
                                        cold_start_cnt, reverse_reject,
                                        rev_rej_dist_avg, rev_rej_dist_median, rev_rej_frac_near,
-                                       h_inliers, h_sub_cnt, h_reproj_ms, orb_recover_cnt);
+                                       h_inliers, h_sub_cnt, h_reproj_ms, orb_ms, orb_recover_cnt);
     return featureFrame;
 }
 
