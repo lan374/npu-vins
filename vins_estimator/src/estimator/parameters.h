@@ -92,6 +92,7 @@ extern int LK_ORB_REFINE;          // 0=直接采用 ORB 匹配点（方案A）�
 extern int LK_ORB_REFINE_WIN;      // 精修 LK 窗口半径（默认 11）
 extern int LK_ORB_DOWNSAMPLE;      // 1=ROI 子图 0.5x 降采样后 ORB 检测，关键点坐标 x2 放大回全图（成本优化，默认 0=关闭保持原行为）
 extern int LK_ORB_INTERVAL;        // ORB 触发最小帧间隔 N：连续触发帧间至少间隔 N 帧（默认 0=关闭，逐帧可触发）
+extern int CERES_NUM_THREADS;      // Ceres 求解线程数：1=确定性（离线消融必须），2~4=生产提速（不可复现）
 // debug logging
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;

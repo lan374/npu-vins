@@ -1164,9 +1164,13 @@ void Estimator::optimization()
     ceres::Solver::Options options;
 
     options.linear_solver_type = ceres::DENSE_SCHUR;
-    // 固定离线基线的 Ceres 求解顺序；VINS 的 multiple_thread=0 不会限制 Ceres 内部线程。
-    options.num_threads = 1;
-    options.num_linear_solver_threads = 1;
+    // Ceres 求解线程数（可调参数）：
+    // - 离线确定性实验/ATE 复现对比必须用 1（多线程改变求和顺序，ATE 会在
+    //   1.44/1.94m 间波动，已实测确认）；
+    // - 生产实时运行可设 2~4 换取 solver 提速，代价是结果不可逐位复现。
+    // 单位：线程数；推荐范围 1~4；调大→更快但不可复现，调小→慢但确定。
+    options.num_threads = CERES_NUM_THREADS;
+    options.num_linear_solver_threads = CERES_NUM_THREADS;
     options.trust_region_strategy_type = ceres::DOGLEG;
     options.max_num_iterations = NUM_ITERATIONS;
     //options.use_explicit_schur_complement = true;
