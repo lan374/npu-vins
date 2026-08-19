@@ -70,6 +70,7 @@ int LK_ORB_REFINE_WIN;     // 精修 LK 窗口半径（默认 11）
 int LK_ORB_DOWNSAMPLE;     // ROI ORB 检测是否降采样（默认 0）
 int LK_ORB_INTERVAL;       // ORB 触发帧间隔（默认 0）
 int CERES_NUM_THREADS;     // Ceres 求解线程数（默认 1=确定性）
+double DETECT_SCALE;       // 新特征检测降采样倍率（默认 1.0=全分辨率，负结果保留参数）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
 
@@ -216,8 +217,16 @@ void readParameters(std::string config_file)
         CERES_NUM_THREADS = 1;
     else
         CERES_NUM_THREADS = fsSettings["ceres_num_threads"];
-    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d NFEAT: %d NLEVELS: %d SCALE: %f FAST_TH: %d ROI: %f SCORE: %d REFINE: %d REFINE_WIN: %d DOWNSAMPLE: %d INTERVAL: %d CERES_THREADS: %d",
-             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL, LK_ORB_NFEATURES, LK_ORB_NLEVELS, LK_ORB_SCALE_FACTOR, LK_ORB_FAST_THRESHOLD, LK_ORB_ROI_MARGIN, LK_ORB_SCORE_TYPE, LK_ORB_REFINE, LK_ORB_REFINE_WIN, LK_ORB_DOWNSAMPLE, LK_ORB_INTERVAL, CERES_NUM_THREADS);
+    // 新特征检测降采样：默认 1.0 全分辨率（行为不变）；0.5 半分辨率检测（面积1/4，坐标放大回全图）
+    // 【负结果 2026-08-19】detect_scale=0.5 实测 ATE 1.44→2.24（超精度红线），
+    // detect_ms 4.92→0.87ms(-82%) 但 new_cnt 45→40(-11%)，掩码圆半径未随缩放导致分布稀疏化。
+    // 结论：精度损失大于算力收益，不采用，参数保留供生产极端场景探索。
+    if (fsSettings["detect_scale"].empty())
+        DETECT_SCALE = 1.0;
+    else
+        DETECT_SCALE = fsSettings["detect_scale"];
+    ROS_INFO("TRACK_SCALE: %f LK_WINDOW_SIZE: %d LK_MAX_LEVEL: %d LK_MIN_SUCCESS: %d CLAHE_TRACK_ON: %d CLAHE_DETECT_ON: %d LK_HOMOGRAPHY: %d SUB: %d TH: %f MIN_INL: %f LK_ORB_FALLBACK: %d MIN_FAIL: %d NFEAT: %d NLEVELS: %d SCALE: %f FAST_TH: %d ROI: %f SCORE: %d REFINE: %d REFINE_WIN: %d DOWNSAMPLE: %d INTERVAL: %d CERES_THREADS: %d DETECT_SCALE: %f",
+             TRACK_SCALE, LK_WINDOW_SIZE, LK_MAX_LEVEL, LK_MIN_SUCCESS, CLAHE_TRACK_ON, CLAHE_DETECT_ON, LK_HOMOGRAPHY, LK_HOMOGRAPHY_SUB, LK_HOMOGRAPHY_TH, LK_HOMOGRAPHY_MIN_INL, LK_ORB_FALLBACK, LK_ORB_MIN_FAIL, LK_ORB_NFEATURES, LK_ORB_NLEVELS, LK_ORB_SCALE_FACTOR, LK_ORB_FAST_THRESHOLD, LK_ORB_ROI_MARGIN, LK_ORB_SCORE_TYPE, LK_ORB_REFINE, LK_ORB_REFINE_WIN, LK_ORB_DOWNSAMPLE, LK_ORB_INTERVAL, CERES_NUM_THREADS, DETECT_SCALE);
 
     // debug logging
     DEBUG_LOG = fsSettings["debug_log"].empty() ? 0 : (int)fsSettings["debug_log"];

@@ -538,11 +538,30 @@ vector<cv::DMatch> good;
                 cout << "mask is empty " << endl;
             if (mask.type() != CV_8UC1)
                 cout << "mask type wrong " << endl;
-            cv::goodFeaturesToTrack(cur_detect_img, n_pts, n_max_cnt, 0.01, MIN_DIST * TRACK_SCALE, mask);
-            for (auto &p : n_pts)
+            // 检测降采样（DETECT_SCALE<1.0，默认1.0=全分辨率原行为）：
+            // 在缩小图上跑 goodFeaturesToTrack（面积1/s²，耗时近似1/s²），
+            // 角点坐标放大回全图。角点初值精度要求低（LK 随后收敛到亚像素）。
+            // 掩码随图等比缩放，保持全图分布密度一致。
+            if (DETECT_SCALE < 1.0 && DETECT_SCALE > 0.0)
             {
-                p.x /= TRACK_SCALE;
-                p.y /= TRACK_SCALE;
+                cv::Mat det_img_ds, mask_ds;
+                cv::resize(cur_detect_img, det_img_ds, cv::Size(), DETECT_SCALE, DETECT_SCALE, cv::INTER_AREA);
+                cv::resize(mask, mask_ds, cv::Size(), DETECT_SCALE, DETECT_SCALE, cv::INTER_NEAREST);
+                cv::goodFeaturesToTrack(det_img_ds, n_pts, n_max_cnt, 0.01, MIN_DIST * TRACK_SCALE * DETECT_SCALE, mask_ds);
+                for (auto &p : n_pts)
+                {
+                    p.x = p.x / DETECT_SCALE / TRACK_SCALE;
+                    p.y = p.y / DETECT_SCALE / TRACK_SCALE;
+                }
+            }
+            else
+            {
+                cv::goodFeaturesToTrack(cur_detect_img, n_pts, n_max_cnt, 0.01, MIN_DIST * TRACK_SCALE, mask);
+                for (auto &p : n_pts)
+                {
+                    p.x /= TRACK_SCALE;
+                    p.y /= TRACK_SCALE;
+                }
             }
         }
         else
