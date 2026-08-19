@@ -12,5 +12,5 @@ distortion_parameters:
 projection_parameters:
    fx: 512.0
    fy: 512.0
-   cx: 511.5
-   cy: 511.5
+   cx: 512.0
+   cy: 512.0
