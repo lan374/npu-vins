@@ -56,6 +56,7 @@ int main(int argc, char **argv)
     }
     string config_file = argv[1];
     string data_folder = argv[2];
+    string gps_file = "";
     for (int i = 1; i < argc; i++)
     {
         string a = argv[i];
@@ -65,11 +66,15 @@ int main(int argc, char **argv)
             config_file = a;
         else if (i == 2)
             data_folder = a;
+        else
+            gps_file = a;
     }
     if (!data_folder.empty() && data_folder.back() != '/')
         data_folder += "/";
     printf("config_file: %s\n", config_file.c_str());
     printf("data folder: %s\n", data_folder.c_str());
+    if (!gps_file.empty())
+        printf("gps file: %s\n", gps_file.c_str());
 
     readParameters(config_file);
     estimator.setParameter();
@@ -134,6 +139,26 @@ int main(int argc, char **argv)
         estimator.inputIMU(m.t, Vector3d(m.ax, m.ay, m.az), Vector3d(m.wx, m.wy, m.wz));
     }
     printf("fed %lu IMU msgs into queue\n", imu.size());
+
+    // ---- 加载并喂入 GPS (可选) ----
+    // 格式: t x y z sigma (世界系坐标)
+    if (!gps_file.empty())
+    {
+        ifstream f(gps_file);
+        if (!f.is_open())
+        {
+            printf("cannot open gps file %s\n", gps_file.c_str());
+            return 1;
+        }
+        double t, x, y, z, sigma;
+        int cnt = 0;
+        while (f >> t >> x >> y >> z >> sigma)
+        {
+            estimator.inputGPS(t, Eigen::Vector3d(x, y, z), sigma);
+            cnt++;
+        }
+        printf("loaded %d GPS msgs\n", cnt);
+    }
 
     for (size_t i_img = 0; i_img < img_files.size() && ros::ok(); i_img++)
     {

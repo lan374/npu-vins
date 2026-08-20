@@ -81,6 +81,7 @@ void GlobalOptimization::inputGPS(double t, double latitude, double longitude, d
 	double xyz[3];
 	GPS2XYZ(latitude, longitude, altitude, xyz);
 	vector<double> tmp{xyz[0], xyz[1], xyz[2], posAccuracy};
+	printf("[gps_enu] t=%f xyz=(%.3f, %.3f, %.3f)\n", t, tmp[0], tmp[1], tmp[2]);
     //printf("new gps: t: %f x: %f y: %f z:%f \n", t, tmp[0], tmp[1], tmp[2]);
 	GPSPositionMap[t] = tmp;
     newGPS = true;
@@ -111,6 +112,9 @@ void GlobalOptimization::optimize()
             //add param
             mPoseMap.lock();
             int length = localPoseMap.size();
+            printf("[opt] length=%d gps=%d\n", length, (int)GPSPositionMap.size());
+            if(globalPoseMap.size() != localPoseMap.size())
+                printf("[WARN] globalPoseMap=%d != localPoseMap=%d\n", (int)globalPoseMap.size(), (int)localPoseMap.size());
             // w^t_i   w^q_i
             double t_array[length][3];
             double q_array[length][4];
@@ -118,6 +122,11 @@ void GlobalOptimization::optimize()
             iter = globalPoseMap.begin();
             for (int i = 0; i < length; i++, iter++)
             {
+                if(iter == globalPoseMap.end())
+                {
+                    printf("[ERR] iter end early i=%d length=%d\n", i, length);
+                    break;
+                }
                 t_array[i][0] = iter->second[0];
                 t_array[i][1] = iter->second[1];
                 t_array[i][2] = iter->second[2];
@@ -213,7 +222,7 @@ void GlobalOptimization::optimize()
             }
             //mPoseMap.unlock();
             ceres::Solve(options, &problem, &summary);
-            //std::cout << summary.BriefReport() << "\n";
+            std::cout << "ceres: " << summary.BriefReport() << "\n";
 
             // update global pose
             //mPoseMap.lock();

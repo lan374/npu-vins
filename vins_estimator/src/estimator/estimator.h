@@ -16,6 +16,7 @@
 #include <ceres/ceres.h>
 #include <unordered_map>
 #include <queue>
+#include <map>
 #include <opencv2/core/eigen.hpp>
 #include <eigen3/Eigen/Dense>
 #include <eigen3/Eigen/Geometry>
@@ -132,6 +133,22 @@ class Estimator
     vector<double> dt_buf[(WINDOW_SIZE + 1)];
     vector<Vector3d> linear_acceleration_buf[(WINDOW_SIZE + 1)];
     vector<Vector3d> angular_velocity_buf[(WINDOW_SIZE + 1)];
+
+    // GPS 紧耦合: t -> (xyz, sigma) 观测队列
+    std::map<double, std::pair<Vector3d, double> > gpsBuffer;
+    void inputGPS(double t, const Vector3d &xyz, double sigma);
+    bool getGPSForFrame(double frame_t, Vector3d &xyz, double &sigma);
+
+    // 起始点 GPS 先验对齐: VIO 世界系 -> GPS 世界系相似变换 (Pg = s*R*Pv + t)
+    // 用滑窗内有 GPS 观测的帧对估计; 对齐后 GPS 因子残差在 GPS 系计算
+    bool gps_aligned;
+    double gps_s;
+    Matrix3d gps_R;
+    Vector3d gps_t;
+    void alignGPSByInitialWindow();
+    bool getAlignedGPSForFrame(double frame_t, Vector3d &gps_xyz_vio, double &sigma);
+    std::map<double, Vector3d> histPose;  // header -> VIO 位置 (用于对齐积累)
+    int gps_last_factor_cnt = 0;          // 上次打印的 GPS 因子计数
 
     int frame_count;
     int sum_of_outlier, sum_of_back, sum_of_front, sum_of_invalid;

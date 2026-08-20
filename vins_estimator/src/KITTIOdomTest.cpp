@@ -97,6 +97,7 @@ int main(int argc, char** argv)
 
 	string config_file = argv[1];
 	string sequence = argv[2];
+	string gps_file = "";
 	for (int i = 1; i < argc; i++)
 	{
 		string a = argv[i];
@@ -106,14 +107,38 @@ int main(int argc, char** argv)
 			config_file = a;
 		else if (i == 2)
 			sequence = a;
+		else
+			gps_file = a;
 	}
 	printf("config_file: %s\n", config_file.c_str());
 	printf("read sequence: %s\n", sequence.c_str());
+	if (!gps_file.empty())
+		printf("gps file: %s\n", gps_file.c_str());
 	string dataPath = sequence + "/";
 
 	readParameters(config_file);
 	estimator.setParameter();
 	registerPub(n);
+
+	// 加载 GPS (可选): 格式 t x y z sigma (KITTI 世界系)
+	if (!gps_file.empty())
+	{
+		FILE* gf = std::fopen(gps_file.c_str(), "r");
+		if (gf == NULL)
+		{
+			printf("cannot open gps file %s\n", gps_file.c_str());
+			return 1;
+		}
+		double t, x, y, z, sigma;
+		int cnt = 0;
+		while (fscanf(gf, "%lf %lf %lf %lf %lf", &t, &x, &y, &z, &sigma) == 5)
+		{
+			estimator.inputGPS(t, Vector3d(x, y, z), sigma);
+			cnt++;
+		}
+		std::fclose(gf);
+		printf("loaded %d GPS msgs\n", cnt);
+	}
 
 	vector<Matrix4d> gtPoses;
 	bool hasGt = loadGtPoses(dataPath, gtPoses);

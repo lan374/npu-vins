@@ -10,6 +10,7 @@
 #include "estimator.h"
 #include "../utility/debug_logger.h"
 #include "../utility/visualization.h"
+#include "../factor/gps_position_factor.h"
 
 Estimator::Estimator(): f_manager{Rs}
 {
@@ -76,6 +77,10 @@ void Estimator::clearState()
     solver_flag = INITIAL;
     initial_timestamp = 0;
     all_image_frame.clear();
+    gps_aligned = false;
+    gps_s = 1.0;
+    gps_R = Matrix3d::Identity();
+    gps_t = Vector3d::Zero();
 
     if (tmp_pre_integration != nullptr)
         delete tmp_pre_integration;
@@ -156,6 +161,106 @@ void Estimator::changeSensorType(int use_imu, int use_stereo)
         clearState();
         setParameter();
     }
+}
+
+void Estimator::inputGPS(double t, const Vector3d &xyz, double sigma)
+{
+    gpsBuffer[t] = std::make_pair(xyz, sigma);
+}
+
+bool Estimator::getGPSForFrame(double frame_t, Vector3d &xyz, double &sigma)
+{
+    // 找与 frame_t 时间差 <= 0.1s 的 GPS 观测 (取最近的)
+    double best_dt = 0.1;
+    bool found = false;
+    for (auto &kv : gpsBuffer)
+    {
+        double dt = std::fabs(kv.first - frame_t);
+        if (dt <= best_dt)
+        {
+            best_dt = dt;
+            xyz = kv.second.first;
+            sigma = kv.second.second;
+            found = true;
+        }
+    }
+    return found;
+}
+
+// 用历史积累的 (VIO 位置, GPS 位置) 配对, 估计 VIO->GPS 相似变换 (Pg = s*R*Pv + t)
+// 积累到足够多的配对 (覆盖足够位移) 后一次性估计; 使用 Umeyama 算法 (SVD)
+void Estimator::alignGPSByInitialWindow()
+{
+    if (gps_aligned || solver_flag != NON_LINEAR)
+        return;
+    if (frame_count < 5)
+        return;
+
+    // 从历史帧位置 + gpsBuffer 构造配对
+    std::vector<Vector3d> Pv, Pg;
+    for (auto &it : histPose)
+    {
+        Vector3d xyz;
+        double sigma;
+        if (getGPSForFrame(it.first, xyz, sigma))
+        {
+            Pv.push_back(it.second);
+            Pg.push_back(xyz);
+        }
+    }
+    if (Pv.size() < 5)
+    {
+        return;
+    }
+
+    // 配对位移要足够大 (避免共线/退化), 否则跳过
+    double span = 0.0;
+    for (int i = 0; i < (int)Pv.size() - 1; i++)
+        span += (Pv[i+1] - Pv[i]).norm();
+    if (span < 3.0)
+    {
+        printf("[GPS_ALIGN] 位移不足 span=%.3f n=%lu, 继续积累\n", span, Pv.size());
+        return;
+    }
+
+    // Kabsch (固定 s=1.0, 单目+IMU 尺度由 IMU 保证): Pg ~= R*Pv + t
+    const int n = (int)Pv.size();
+    Vector3d mu_v = Vector3d::Zero(), mu_g = Vector3d::Zero();
+    for (int i = 0; i < n; i++) { mu_v += Pv[i]; mu_g += Pg[i]; }
+    mu_v /= n; mu_g /= n;
+
+    Eigen::Matrix3d cov = Eigen::Matrix3d::Zero();
+    for (int i = 0; i < n; i++)
+    {
+        Vector3d sc = Pv[i] - mu_v, dc = Pg[i] - mu_g;
+        cov += dc * sc.transpose();
+    }
+    cov /= n;
+
+    Eigen::JacobiSVD<Eigen::Matrix3d> svd(cov, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    Eigen::Matrix3d U = svd.matrixU(), V = svd.matrixV();
+    Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
+    D(2, 2) = (V * U.transpose()).determinant();
+    Eigen::Matrix3d R = V * D * U.transpose();
+    double s = 1.0;  // 单目+IMU 尺度可观, 固定为 1
+    Vector3d t = mu_g - s * R * mu_v;
+
+    gps_s = s; gps_R = R; gps_t = t; gps_aligned = true;
+    printf("[GPS_ALIGN] n=%d span=%.2f s=%.4f yaw=%.1fdeg t=(%.3f,%.3f,%.3f)\n",
+           n, span, s, atan2(R(1,0), R(0,0)) * 180.0 / M_PI, t.x(), t.y(), t.z());
+}
+
+// 取 frame_t 对应的 GPS, 并把 GPS 位置变换到 VIO 系 (Pv_expected = R^T*(Pg - t)/s)
+// 用于紧耦合: 因子残差 = Pv - Pv_expected
+bool Estimator::getAlignedGPSForFrame(double frame_t, Vector3d &gps_xyz_vio, double &sigma)
+{
+    Vector3d gps_xyz;
+    if (!getGPSForFrame(frame_t, gps_xyz, sigma))
+        return false;
+    if (!gps_aligned)
+        return false;
+    gps_xyz_vio = gps_R.transpose() * (gps_xyz - gps_t) / gps_s;
+    return true;
 }
 
 void Estimator::inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1)
@@ -1057,6 +1162,10 @@ void Estimator::optimization()
     last_marginalization_ms = -1.0;
     vector2double();
 
+    // 起始点 GPS 先验对齐: 用滑窗内 VIO 轨迹与 GPS 观测对估计 VIO->GPS 相似变换
+    // 只执行一次; 对齐后 GPS 因子残差在 GPS 系计算
+    alignGPSByInitialWindow();
+
     ceres::Problem problem;
     ceres::LossFunction *loss_function;
     //loss_function = NULL;
@@ -1161,6 +1270,40 @@ void Estimator::optimization()
     ROS_DEBUG("visual measurement count: %d", f_m_cnt);
     //printf("prepare for ceres: %f \n", t_prepare.toc());
 
+    // GPS 紧耦合因子: 对滑窗内每帧, 若有 GPS 观测则加入位置先验
+    int gps_factor_cnt = 0;
+    for (int i = 0; i <= frame_count; i++)
+    {
+        if (i == 0 && !USE_IMU)
+            continue; // 双目无 IMU 时第 0 帧固定, 不添加 GPS 边
+        Vector3d gps_xyz;
+        double gps_sigma;
+        if (gps_aligned)
+        {
+            // 对齐后: GPS 位置变换到 VIO 系, 因子残差 = P_vio - P_vio_expected
+            if (getAlignedGPSForFrame(Headers[i], gps_xyz, gps_sigma))
+            {
+                GPSPositionFactor *gps_factor = new GPSPositionFactor(gps_xyz, gps_sigma);
+                problem.AddResidualBlock(gps_factor, NULL, para_Pose[i]);
+                gps_factor_cnt++;
+            }
+        }
+        else
+        {
+            if (getGPSForFrame(Headers[i], gps_xyz, gps_sigma))
+            {
+                GPSPositionFactor *gps_factor = new GPSPositionFactor(gps_xyz, gps_sigma);
+                problem.AddResidualBlock(gps_factor, NULL, para_Pose[i]);
+                gps_factor_cnt++;
+            }
+        }
+    }
+    if (gps_factor_cnt > 0 && gps_aligned && gps_factor_cnt > gps_last_factor_cnt)
+    {
+        printf("[GPS] 本窗添加 %d 个 GPS 因子 (frame_count=%d)\n", gps_factor_cnt, frame_count);
+        gps_last_factor_cnt = gps_factor_cnt;
+    }
+
     ceres::Solver::Options options;
 
     options.linear_solver_type = ceres::DENSE_SCHUR;
@@ -1192,6 +1335,10 @@ void Estimator::optimization()
 
     double2vector();
     //printf("frame_count: %d \n", frame_count);
+
+    // 记录滑窗内各帧位置到历史 (用于 GPS 对齐积累)
+    for (int i = 0; i <= frame_count; i++)
+        histPose[Headers[i]] = Ps[i];
 
     if(frame_count < WINDOW_SIZE)
         return;

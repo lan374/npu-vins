@@ -23,6 +23,7 @@
 #include <fstream>
 #include <queue>
 #include <mutex>
+#include <cmath>
 
 GlobalOptimization globalEstimator;
 ros::Publisher pub_global_odometry, pub_global_path, pub_car;
@@ -30,6 +31,7 @@ nav_msgs::Path *global_path;
 double last_vio_t = -1;
 std::queue<sensor_msgs::NavSatFixConstPtr> gpsQueue;
 std::mutex m_buf;
+std::string gpsResultFile = "/home/yl/output/vio_global.csv";
 
 void publish_car_model(double t, Eigen::Vector3d t_w_car, Eigen::Quaterniond q_w_car)
 {
@@ -72,7 +74,6 @@ void publish_car_model(double t, Eigen::Vector3d t_w_car, Eigen::Quaterniond q_w
 
 void GPS_callback(const sensor_msgs::NavSatFixConstPtr &GPS_msg)
 {
-    //printf("gps_callback! \n");
     m_buf.lock();
     gpsQueue.push(GPS_msg);
     m_buf.unlock();
@@ -93,32 +94,39 @@ void vio_callback(const nav_msgs::Odometry::ConstPtr &pose_msg)
 
 
     m_buf.lock();
+    // GPS 匹配: 与 VIO 帧时间差 < 0.1s 时匹配 (原 0.01s 容差在回放丢帧下过于苛刻)
+    // 队列按时间有序, 找到落在 [t-0.1, t+0.1] 的 GPS, 匹配并移除
+    double best_gps_t = -1;
+    sensor_msgs::NavSatFixConstPtr best_gps;
     while(!gpsQueue.empty())
     {
         sensor_msgs::NavSatFixConstPtr GPS_msg = gpsQueue.front();
         double gps_t = GPS_msg->header.stamp.toSec();
-        printf("vio t: %f, gps t: %f \n", t, gps_t);
-        // 10ms sync tolerance
-        if(gps_t >= t - 0.01 && gps_t <= t + 0.01)
+        if(gps_t >= t - 0.1 && gps_t <= t + 0.1)
         {
-            //printf("receive GPS with timestamp %f\n", GPS_msg->header.stamp.toSec());
-            double latitude = GPS_msg->latitude;
-            double longitude = GPS_msg->longitude;
-            double altitude = GPS_msg->altitude;
-            //int numSats = GPS_msg->status.service;
-            double pos_accuracy = GPS_msg->position_covariance[0];
-            if(pos_accuracy <= 0)
-                pos_accuracy = 1;
-            //printf("receive covariance %lf \n", pos_accuracy);
-            //if(GPS_msg->status.status > 8)
-                globalEstimator.inputGPS(t, latitude, longitude, altitude, pos_accuracy);
+            // 选离 t 最近的
+            if(best_gps == nullptr || std::fabs(gps_t - t) < std::fabs(best_gps_t - t))
+            {
+                best_gps = GPS_msg;
+                best_gps_t = gps_t;
+            }
             gpsQueue.pop();
-            break;
         }
-        else if(gps_t < t - 0.01)
+        else if(gps_t < t - 0.1)
             gpsQueue.pop();
-        else if(gps_t > t + 0.01)
+        else if(gps_t > t + 0.1)
             break;
+    }
+    if(best_gps != nullptr)
+    {
+        double latitude = best_gps->latitude;
+        double longitude = best_gps->longitude;
+        double altitude = best_gps->altitude;
+        double pos_accuracy = best_gps->position_covariance[0];
+        if(pos_accuracy <= 0)
+            pos_accuracy = 1;
+        globalEstimator.inputGPS(t, latitude, longitude, altitude, pos_accuracy);
+        //printf("GPS matched at t=%f gps=%f\n", t, best_gps_t);
     }
     m_buf.unlock();
 
@@ -143,7 +151,7 @@ void vio_callback(const nav_msgs::Odometry::ConstPtr &pose_msg)
 
 
     // write result to file
-    std::ofstream foutC("/home/tony-ws1/output/vio_global.csv", ios::app);
+    std::ofstream foutC(gpsResultFile.c_str(), ios::app);
     foutC.setf(ios::fixed, ios::floatfield);
     foutC.precision(0);
     foutC << pose_msg->header.stamp.toSec() * 1e9 << ",";
@@ -162,6 +170,7 @@ int main(int argc, char **argv)
 {
     ros::init(argc, argv, "globalEstimator");
     ros::NodeHandle n("~");
+    n.param<std::string>("gps_result_file", gpsResultFile, "/home/yl/output/vio_global.csv");
 
     global_path = &globalEstimator.global_path;
 

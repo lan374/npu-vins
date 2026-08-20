@@ -5,7 +5,7 @@ num_of_cam: 1
 imu_topic: "/midair_imu"
 image0_topic: "/midair_cam0"
 image1_topic: "/midair_cam1"
-output_path: "/home/yl/my_project/my_vio/euroc/eval/midair_sunny_vio_midairraw/"
+output_path: "/home/yl/my_project/my_vio/euroc/eval/midair_enu_vio/"
 cam0_calib: "cam0_midair_1024.yaml"
 cam1_calib: "cam0_midair_1024.yaml"
 image_width: 1024
