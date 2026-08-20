@@ -463,27 +463,33 @@ int main(int argc, char **argv)
     posegraph.setIMUFlag(USE_IMU);
     fsSettings.release();
 
-    if (LOAD_PREVIOUS_POSE_GRAPH)
-    {
-        printf("load pose graph\n");
-        m_process.lock();
-        posegraph.loadPoseGraph();
-        m_process.unlock();
-        printf("load pose graph finish\n");
-        load_flag = 1;
-    }
-    else
-    {
-        printf("no previous pose graph\n");
-        load_flag = 1;
-    }
-
     ros::Subscriber sub_vio = n.subscribe("/vins_estimator/odometry", 2000, vio_callback);
     ros::Subscriber sub_image = n.subscribe(IMAGE_TOPIC, 2000, image_callback);
     ros::Subscriber sub_pose = n.subscribe("/vins_estimator/keyframe_pose", 2000, pose_callback);
     ros::Subscriber sub_extrinsic = n.subscribe("/vins_estimator/extrinsic", 2000, extrinsic_callback);
     ros::Subscriber sub_point = n.subscribe("/vins_estimator/keyframe_point", 2000, point_callback);
     ros::Subscriber sub_margin_point = n.subscribe("/vins_estimator/margin_cloud", 2000, margin_point_callback);
+
+    if (LOAD_PREVIOUS_POSE_GRAPH)
+    {
+        printf("load pose graph in background thread\n");
+        // 地图加载放后台线程：先建订阅者（不丢在线帧），加载期间 m_process 锁阻塞
+        // process() 中 posegraph.addKeyFrame 的在线帧（process线程持有m_process锁），
+        // 加载完成释放锁后积压帧一次性入图并触发回环/重定位，帧不丢失。
+        std::thread load_thread([]() {
+            m_process.lock();
+            posegraph.loadPoseGraph();
+            m_process.unlock();
+            printf("load pose graph finish\n");
+            load_flag = 1;
+        });
+        load_thread.detach();
+    }
+    else
+    {
+        printf("no previous pose graph\n");
+        load_flag = 1;
+    }
 
     pub_match_img = n.advertise<sensor_msgs::Image>("match_image", 1000);
     pub_camera_pose_visual = n.advertise<visualization_msgs::MarkerArray>("camera_pose_visual", 1000);
