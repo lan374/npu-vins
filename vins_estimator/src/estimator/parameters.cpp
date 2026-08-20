@@ -74,6 +74,10 @@ double DETECT_SCALE;       // 新特征检测降采样倍率（默认 1.0=全分
 double LK_ORB_MATCH_RADIUS; // ORB 恢复搜索半径（工作系像素，默认 8.0）
 int DEBUG_LOG;
 int DEBUG_LOG_INTERVAL;
+double INIT_KEEP_SEC;
+double INIT_MIN_SCALE_COND;
+double INIT_VEL_SMOOTH;
+double INIT_MIN_BUFFER_SEC;
 
 
 template <typename T>
@@ -240,6 +244,13 @@ void readParameters(std::string config_file)
     DEBUG_LOG_INTERVAL = fsSettings["debug_log_interval"].empty() ? 1 : (int)fsSettings["debug_log_interval"];
     if (DEBUG_LOG_INTERVAL < 1) DEBUG_LOG_INTERVAL = 1;
     ROS_INFO("DEBUG_LOG: %d DEBUG_LOG_INTERVAL: %d", DEBUG_LOG, DEBUG_LOG_INTERVAL);
+
+    INIT_KEEP_SEC = fsSettings["init_keep_sec"].empty() ? 0.0 : (double)fsSettings["init_keep_sec"];
+    INIT_MIN_SCALE_COND = fsSettings["init_min_scale_cond"].empty() ? 0.0 : (double)fsSettings["init_min_scale_cond"];
+    INIT_VEL_SMOOTH = fsSettings["init_vel_smooth"].empty() ? 0.0 : (double)fsSettings["init_vel_smooth"];
+    INIT_MIN_BUFFER_SEC = fsSettings["init_min_buffer_sec"].empty() ? 0.0 : (double)fsSettings["init_min_buffer_sec"];
+    ROS_INFO("INIT_KEEP_SEC: %.2f INIT_MIN_SCALE_COND: %.5f INIT_VEL_SMOOTH: %.3f INIT_MIN_BUFFER_SEC: %.2f",
+             INIT_KEEP_SEC, INIT_MIN_SCALE_COND, INIT_VEL_SMOOTH, INIT_MIN_BUFFER_SEC);
 
     MULTIPLE_THREAD = fsSettings["multiple_thread"];
 

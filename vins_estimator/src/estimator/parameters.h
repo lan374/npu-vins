@@ -99,6 +99,12 @@ extern double LK_ORB_MATCH_RADIUS; // ORB 恢复搜索半径(工作系像素, �
 extern int DEBUG_LOG;
 extern int DEBUG_LOG_INTERVAL;
 
+// init
+extern double INIT_KEEP_SEC;         // 初始化阶段 all_image_frame 保留时长(秒): 0=旧行为(只留滑窗内), >0=保留更长时间以提升尺度可观测性
+extern double INIT_MIN_SCALE_COND;   // 尺度方向最小奇异值占比(相对最大奇异值): 低于此值拒绝初始化(尺度不可观测), 0=关闭检查
+extern double INIT_VEL_SMOOTH;       // 初始对齐速度平滑正则权重: >0 时对相邻帧速度差加先验 ||v_i+1 - v_i||^2 权重, 打破匀速飞行时速度吸收尺度的退化
+extern double INIT_MIN_BUFFER_SEC;   // 初始化要求的最小缓冲时长(秒): 缓冲跨度小于此时长则拒绝初始化, 迫使系统等待更长基线以提升尺度可观测性, 0=关闭
+
 void readParameters(std::string config_file);
 
 enum SIZE_PARAMETERIZATION

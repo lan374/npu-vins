@@ -186,13 +186,94 @@ bool LinearAlignment(map<double, ImageFrame> &all_image_frame, Vector3d &g, Vect
     }
     A = A * 1000.0;
     b = b * 1000.0;
+    if (INIT_VEL_SMOOTH > 0.0)
+    {
+        // 打破匀速飞行时 尺度<->速度 退化: 对相邻帧速度差加先验 (v_{i+1} - v_i) 趋向 0
+        for (int i = 0; i < all_frame_count - 1; i++)
+        {
+            A.block<3, 3>(i * 3, i * 3) += INIT_VEL_SMOOTH * Matrix3d::Identity();
+            A.block<3, 3>(i * 3, (i + 1) * 3) -= INIT_VEL_SMOOTH * Matrix3d::Identity();
+            A.block<3, 3>((i + 1) * 3, i * 3) -= INIT_VEL_SMOOTH * Matrix3d::Identity();
+            A.block<3, 3>((i + 1) * 3, (i + 1) * 3) += INIT_VEL_SMOOTH * Matrix3d::Identity();
+        }
+    }
     x = A.ldlt().solve(b);
     double s = x(n_state - 1) / 100.0;
-    ROS_DEBUG("estimated scale: %f", s);
-    g = x.segment<3>(n_state - 4);
-    ROS_DEBUG_STREAM(" result g     " << g.norm() << " " << g.transpose());
-    if(fabs(g.norm() - G.norm()) > 0.5 || s < 0)
+    Vector3d g_lin = x.segment<3>(n_state - 4);
     {
+        // 全局轨迹拟合尺度估计: s*V_k = v0*t_k + Q_k,  V_k=视觉位移(相对帧0), Q_k=IMU加速度双重积分
+        // 利用长缓冲内轨迹的弯曲(转弯)使尺度可观测, 同时 v0 作为自由参数
+        double s_glob = -1.0;
+        {
+            MatrixXd A_fit(all_frame_count * 3, 4);
+            VectorXd b_fit(all_frame_count * 3);
+            A_fit.setZero();
+            b_fit.setZero();
+            int idx = 0;
+            Vector3d p_vis0 = all_image_frame.begin()->second.T;
+            double t0 = all_image_frame.begin()->first;
+            Vector3d v_w(0, 0, 0);
+            Vector3d D(0, 0, 0);
+            for (map<double, ImageFrame>::iterator a = all_image_frame.begin(); a != all_image_frame.end(); a++)
+            {
+                double t = a->first;
+                Vector3d V = a->second.T - p_vis0;
+                A_fit.block<3, 1>(idx * 3, 0) = V;
+                A_fit.block<3, 3>(idx * 3, 1) = -(t - t0) * Matrix3d::Identity();
+                b_fit.segment<3>(idx * 3) = D;
+                idx++;
+                map<double, ImageFrame>::iterator an = next(a);
+                if (an != all_image_frame.end())
+                {
+                    double dt = an->second.pre_integration->sum_dt;
+                    Vector3d acc_w = (a->second.R * an->second.pre_integration->delta_v - g_lin * dt) / dt;
+                    v_w += acc_w * dt;
+                    D += v_w * dt;
+                }
+            }
+            MatrixXd AtA = A_fit.transpose() * A_fit;
+            VectorXd Atb = A_fit.transpose() * b_fit;
+            VectorXd x_fit = AtA.ldlt().solve(Atb);
+            s_glob = x_fit(0);
+            Vector3d v0_est = x_fit.segment<3>(1);
+            ROS_WARN("global trajectory fit: s_glob=%.4f v0=(%.2f %.2f %.2f) n=%d (vs linear s=%.4f)",
+                     s_glob, v0_est(0), v0_est(1), v0_est(2), all_frame_count, s);
+            {
+                // 诊断: 体坐标系下 视觉位移方向 vs IMU delta_v 方向 (应为同向, 差正比例因子)
+                double cos_sum = 0.0;
+                int nd = 0;
+                for (map<double, ImageFrame>::iterator a = all_image_frame.begin(); next(a) != all_image_frame.end() && nd < 12; a++)
+                {
+                    map<double, ImageFrame>::iterator b2 = next(a);
+                    Vector3d vis_delta_body = a->second.R.transpose() * (b2->second.T - a->second.T);
+                    Vector3d imu_dv = b2->second.pre_integration->delta_v;
+                    if (vis_delta_body.norm() > 1e-4 && imu_dv.norm() > 1e-4)
+                    {
+                        cos_sum += vis_delta_body.normalized().dot(imu_dv.normalized());
+                        nd++;
+                    }
+                }
+                ROS_WARN("  body-frame dir: mean cos(vis_delta, imu_dv)=%.3f over %d pairs", cos_sum/max(nd,1), nd);
+            }
+        }
+        if (s_glob > 0.0 && fabs(g_lin.norm() - G.norm()) < 0.5)
+            s = s_glob;
+    }
+    ROS_WARN("LinearAlignment: n_state=%d s=%.6f frames=%d", n_state, s, (int)all_image_frame.size());
+    Eigen::JacobiSVD<MatrixXd> svd_A(A);
+    double sv_max = svd_A.singularValues()(0);
+    double sv_scale = svd_A.singularValues()(n_state - 1);
+    if (INIT_MIN_SCALE_COND > 0.0 && sv_scale < INIT_MIN_SCALE_COND * sv_max)
+    {
+        ROS_WARN("LinearAlignment REJECT: scale direction ill-conditioned (sv_scale=%.3e sv_max=%.3e ratio=%.2e < %.2e)",
+                 sv_scale, sv_max, sv_scale / sv_max, INIT_MIN_SCALE_COND);
+        return false;
+    }
+    g = x.segment<3>(n_state - 4);
+    ROS_WARN_STREAM(" result g  norm=" << g.norm() << " g=" << g.transpose());
+    if (fabs(g.norm() - G.norm()) > 0.5 || s < 0)
+    {
+        ROS_WARN("LinearAlignment FAIL: |g|-G=%.3f s=%.6f", fabs(g.norm()-G.norm()), s);
         return false;
     }
 

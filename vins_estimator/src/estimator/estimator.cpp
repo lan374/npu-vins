@@ -732,6 +732,15 @@ void Estimator::logEstimatorPerf(const map<int, vector<pair<int, Eigen::Matrix<d
 bool Estimator::initialStructure()
 {
     TicToc t_sfm;
+    if (INIT_MIN_BUFFER_SEC > 0.0 && all_image_frame.size() >= 2)
+    {
+        double span = all_image_frame.rbegin()->first - all_image_frame.begin()->first;
+        if (span < INIT_MIN_BUFFER_SEC)
+        {
+            ROS_INFO("init buffer too short (%.2fs < %.2fs), wait for longer baseline", span, INIT_MIN_BUFFER_SEC);
+            return false;
+        }
+    }
     //check imu observibility
     {
         map<double, ImageFrame>::iterator frame_it;
@@ -904,15 +913,17 @@ bool Estimator::visualInitialAlign()
     }
     for (int i = frame_count; i >= 0; i--)
         Ps[i] = s * Ps[i] - Rs[i] * TIC[0] - (s * Ps[0] - Rs[0] * TIC[0]);
-    int kv = -1;
-    map<double, ImageFrame>::iterator frame_i;
-    for (frame_i = all_image_frame.begin(); frame_i != all_image_frame.end(); frame_i++)
+    // 速度: 窗口帧在 all_image_frame 中的位置(LinearAlignment 的 x 速度索引按 all_image_frame 顺序)
+    for (int i = 0; i <= frame_count; i++)
     {
-        if(frame_i->second.is_key_frame)
+        int pos = 0;
+        for (map<double, ImageFrame>::iterator it2 = all_image_frame.begin(); it2 != all_image_frame.end(); it2++, pos++)
         {
-            kv++;
-            Vs[kv] = frame_i->second.R * x.segment<3>(kv * 3);
+            if (it2->first == Headers[i])
+                break;
         }
+        if (pos * 3 + 2 < (int)x.size())
+            Vs[i] = all_image_frame[Headers[i]].R * x.segment<3>(pos * 3);
     }
 
     Matrix3d R0 = Utility::g2R(g);
@@ -1584,8 +1595,35 @@ void Estimator::slideWindow()
             {
                 map<double, ImageFrame>::iterator it_0;
                 it_0 = all_image_frame.find(t_0);
-                delete it_0->second.pre_integration;
-                all_image_frame.erase(all_image_frame.begin(), it_0);
+                if (solver_flag == INITIAL && INIT_KEEP_SEC > 0.0 && !all_image_frame.empty())
+                {
+                    double newest_t = all_image_frame.rbegin()->first;
+                    double oldest_t = all_image_frame.begin()->first;
+                    if (newest_t - oldest_t > INIT_KEEP_SEC)
+                    {
+                        double keep_time = newest_t - INIT_KEEP_SEC;
+                        map<double, ImageFrame>::iterator it_keep = all_image_frame.lower_bound(keep_time);
+                        if (it_keep != all_image_frame.end() && it_keep->first < t_0)
+                            it_0 = it_keep;
+                        else
+                            it_0 = all_image_frame.find(t_0);
+                    }
+                    else
+                    {
+                        // 缓冲不足: 保留整段, 不裁剪
+                        it_0 = all_image_frame.end();
+                    }
+                }
+                if (it_0 != all_image_frame.end())
+                {
+                    map<double, ImageFrame>::iterator it_del = it_0;
+                    if (it_del != all_image_frame.begin())
+                    {
+                        it_del--;
+                        delete it_del->second.pre_integration;
+                    }
+                    all_image_frame.erase(all_image_frame.begin(), it_0);
+                }
             }
             slideWindowOld();
         }
