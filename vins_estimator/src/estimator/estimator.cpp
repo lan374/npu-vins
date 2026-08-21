@@ -13,6 +13,7 @@
 #include "../factor/gps_position_factor.h"
 
 const double Estimator::INIT_STATIC_ACC_VAR_THRESHOLD = 1.0;  // m/s^2: 起始窗口加速度变化超此值视为非静止启动 (EuRoC噪声基线~0.5, 真实运动~1.3+)
+const double Estimator::INIT_STATIC_ACC_DEV_THRESHOLD = 2.0;  // m/s^2: 起始段平均加速度模长与重力(9.8)偏差超此值视为非静止启动
 const double Estimator::GRAVITY_DIR_ANGLE_THRESHOLD = 0.6;     // rad (~34.4 deg): 非静止启动时 g 与起始加速度方向允许夹角
 
 Estimator::Estimator(): f_manager{Rs}
@@ -520,7 +521,7 @@ void Estimator::initFirstIMUPose(vector<pair<double, Eigen::Vector3d>> &accVecto
                avg_no_trend.x(), avg_no_trend.y(), avg_no_trend.z());
         averAcc = avg_no_trend;
     }
-    init_aver_acc_dir = averAcc.normalized();   // 保存运动补偿后的起始加速度方向 (用于 g 方向校验)
+    // 注: init_aver_acc_dir 由 initialStructure 的起始静止检测统一设置 (基于全程预积分, 更可靠)
 
     Matrix3d R0 = Utility::g2R(averAcc);
     double yaw = Utility::R2ypr(R0).x();
@@ -804,6 +805,45 @@ bool Estimator::initialStructure()
             //return false;
         }
     }
+
+    // [改进1] 起始静止检测 (基于全程预积分, 比首窗口更可靠):
+    // 用初始化窗口起始 N 帧的平均加速度 (delta_v/dt), 判断起始是否非静止启动.
+    // 静止时平均加速度应≈重力反方向 (specific force ≈ 9.8) 且各帧变化小;
+    // 若起始帧加速度变化大或持续偏离重力模长, 判定非静止启动, 触发运动补偿与 g 方向校验.
+    {
+        int n_static_frames = std::min(5, (int)all_image_frame.size() - 1);
+        if (n_static_frames > 0)
+        {
+            std::vector<Vector3d> start_g;
+            map<double, ImageFrame>::iterator fit = all_image_frame.begin();
+            ++fit;  // 跳过首帧
+            for (int k = 0; k < n_static_frames && fit != all_image_frame.end(); k++, ++fit)
+            {
+                double dt = fit->second.pre_integration->sum_dt;
+                if (dt > 1e-6)
+                    start_g.push_back(fit->second.pre_integration->delta_v / dt);
+            }
+            if (!start_g.empty())
+            {
+                Vector3d mean_g = Vector3d::Zero();
+                for (auto &gg : start_g) mean_g += gg;
+                mean_g /= (double)start_g.size();
+                double var_g = 0.0;
+                for (auto &gg : start_g) var_g += (gg - mean_g).squaredNorm();
+                var_g = sqrt(var_g / start_g.size());
+                // 起始非静止: 起始段平均加速度变化大 (超过运动阈值) 或模长明显偏离重力
+                double mean_mag = mean_g.norm();
+                init_first_nonstatic = (var_g > INIT_STATIC_ACC_VAR_THRESHOLD) ||
+                                       (std::fabs(mean_mag - G.norm()) > INIT_STATIC_ACC_DEV_THRESHOLD);
+                // 记录起始段平均加速度方向 (作为重力方向参考, 供 g 方向校验)
+                init_aver_acc_dir = mean_g.normalized();
+                printf("[GRAVITY] 起始静止检测: %d 帧, acc_var=%.4f, |g|=%.2f -> %s\n",
+                       (int)start_g.size(), var_g, mean_mag,
+                       init_first_nonstatic ? "非静止启动" : "准静止启动");
+            }
+        }
+    }
+
     // global sfm
     Quaterniond Q[frame_count + 1];
     Vector3d T[frame_count + 1];
@@ -934,24 +974,9 @@ bool Estimator::visualInitialAlign()
         return false;
     }
 
-    // [改进2] 重力方向校验: 世界系 z 向上, 重力应指向 -z 方向 (g ≈ (0,0,-9.8) 在 VINS 世界系)
-    // 若解出的 g 与世界系 -z 夹角过大, 说明重力矫正被非静止起始污染, 拒绝初始化避免 IMU 漂移
-    // 注意: VINS 世界系经 g2R 对齐后 z 向上, 重力方向应为 -z; 但这里 g 是 LinearAlignment 解的,
-    // 尚未 g2R 对齐(918行才对齐), 此时 g 在"视觉初始化坐标系"里, 无法直接与世界系 -z 比较.
-    // 因此校验改为: 检查 g 的模长(已在 LinearAlignment 内部校验) + 非静止启动时用起始静止检测结果
-    if (init_first_nonstatic)
-    {
-        // 非静止启动: 校验 g 与"起始加速度方向"(运动补偿后)的一致性(二者都应接近重力方向)
-        // 若差异大, 说明运动补偿或视觉初始化失败, 拒绝初始化
-        double g_angle = acos(std::min(1.0, std::max(-1.0, g.normalized().dot(init_aver_acc_dir))));
-        if (g_angle > GRAVITY_DIR_ANGLE_THRESHOLD)
-        {
-            printf("[GRAVITY] 非静止启动重力方向校验失败: g与起始加速度夹角 %.1f deg > %.1f, 拒绝初始化\n",
-                   g_angle * 180.0 / M_PI, GRAVITY_DIR_ANGLE_THRESHOLD * 180.0 / M_PI);
-            return false;
-        }
-        printf("[GRAVITY] 非静止启动重力方向校验通过: 夹角 %.1f deg\n", g_angle * 180.0 / M_PI);
-    }
+    // [改进2] 重力方向校验 (TODO: 需严谨坐标系变换; 当前 g 在视觉初始化系, init_aver_acc_dir 在起始系,
+    //  二者坐标系不同不能直接点积比较, 故暂禁用, 由 194 行 LinearAlignment 内部模长校验兜底)
+    // if (init_first_nonstatic) { ... }
 
     // change state
     for (int i = 0; i <= frame_count; i++)

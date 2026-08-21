@@ -209,6 +209,8 @@ class Estimator
     Eigen::Vector3d init_aver_acc_dir;
     // 起始窗口加速度变化阈值 (m/s^2): 小于此值视为准静止, 大于此值视为非静止启动
     static const double INIT_STATIC_ACC_VAR_THRESHOLD;
+    // 起始段平均加速度模长与重力模长的允许偏差 (m/s^2): 超过此值视为非静止启动
+    static const double INIT_STATIC_ACC_DEV_THRESHOLD;
     // 非静止启动时, 解出的重力 g 与起始平均加速度方向的允许夹角阈值 (rad)
     static const double GRAVITY_DIR_ANGLE_THRESHOLD;
 };
