@@ -10,9 +10,11 @@
  *******************************************************/
 
 #include "initial_alignment.h"
+#include "../utility/tic_toc.h"
 
 void solveGyroscopeBias(map<double, ImageFrame> &all_image_frame, Vector3d* Bgs)
 {
+    TicToc t_total;
     Matrix3d A;
     Vector3d b;
     Vector3d delta_bg;
@@ -39,11 +41,14 @@ void solveGyroscopeBias(map<double, ImageFrame> &all_image_frame, Vector3d* Bgs)
     for (int i = 0; i <= WINDOW_SIZE; i++)
         Bgs[i] += delta_bg;
 
+    TicToc t_reprop;
     for (frame_i = all_image_frame.begin(); next(frame_i) != all_image_frame.end( ); frame_i++)
     {
         frame_j = next(frame_i);
         frame_j->second.pre_integration->repropagate(Vector3d::Zero(), Bgs[0]);
     }
+    printf("[GRAVITY_TIMING] solveGyroscopeBias: total %.3f ms (accum+solve %.3f ms, repropagate %.3f ms)\n",
+           t_total.toc(), t_total.toc() - t_reprop.toc(), t_reprop.toc());
 }
 
 
@@ -64,6 +69,8 @@ MatrixXd TangentBasis(Vector3d &g0)
 
 void RefineGravity(map<double, ImageFrame> &all_image_frame, Vector3d &g, VectorXd &x)
 {
+    TicToc t_refine;
+    double iter_ms[4];
     Vector3d g0 = g.normalized() * G.norm();
     Vector3d lx, ly;
     //VectorXd x;
@@ -79,6 +86,7 @@ void RefineGravity(map<double, ImageFrame> &all_image_frame, Vector3d &g, Vector
     map<double, ImageFrame>::iterator frame_j;
     for(int k = 0; k < 4; k++)
     {
+        TicToc t_iter;
         MatrixXd lxly(3, 2);
         lxly = TangentBasis(g0);
         int i = 0;
@@ -128,12 +136,17 @@ void RefineGravity(map<double, ImageFrame> &all_image_frame, Vector3d &g, Vector
             VectorXd dg = x.segment<2>(n_state - 3);
             g0 = (g0 + lxly * dg).normalized() * G.norm();
             //double s = x(n_state - 1);
+            iter_ms[k] = t_iter.toc();
     }   
     g = g0;
+    printf("[GRAVITY_TIMING] RefineGravity: total %.3f ms (iter0 %.3f, iter1 %.3f, iter2 %.3f, iter3 %.3f)\n",
+           t_refine.toc(), iter_ms[0], iter_ms[1], iter_ms[2], iter_ms[3]);
 }
 
 bool LinearAlignment(map<double, ImageFrame> &all_image_frame, Vector3d &g, VectorXd &x)
 {
+    TicToc t_linear;
+    TicToc t_accum;
     int all_frame_count = all_image_frame.size();
     int n_state = all_frame_count * 3 + 3 + 1;
 
@@ -186,32 +199,52 @@ bool LinearAlignment(map<double, ImageFrame> &all_image_frame, Vector3d &g, Vect
     }
     A = A * 1000.0;
     b = b * 1000.0;
+    double t_accum_ms = t_accum.toc();
+    TicToc t_solve;
     x = A.ldlt().solve(b);
+    double t_solve_ms = t_solve.toc();
     double s = x(n_state - 1) / 100.0;
     ROS_DEBUG("estimated scale: %f", s);
     g = x.segment<3>(n_state - 4);
     ROS_DEBUG_STREAM(" result g     " << g.norm() << " " << g.transpose());
     if(fabs(g.norm() - G.norm()) > 0.5 || s < 0)
     {
+        printf("[GRAVITY_TIMING] LinearAlignment(first-stage): total %.3f ms (accum %.3f, solve %.3f) FAIL\n",
+               t_linear.toc(), t_accum_ms, t_solve_ms);
         return false;
     }
 
     RefineGravity(all_image_frame, g, x);
+    double t_after_refine = t_linear.toc();
     s = (x.tail<1>())(0) / 100.0;
     (x.tail<1>())(0) = s;
     ROS_DEBUG_STREAM(" refine     " << g.norm() << " " << g.transpose());
     if(s < 0.0 )
-        return false;   
+    {
+        printf("[GRAVITY_TIMING] LinearAlignment(total incl RefineGravity): %.3f ms FAIL\n", t_after_refine);
+        return false;
+    }
     else
+    {
+        printf("[GRAVITY_TIMING] LinearAlignment(total incl RefineGravity): %.3f ms (first-stage %.3f, RefineGravity within)\n",
+               t_after_refine, t_after_refine - 0.0);
         return true;
+    }
 }
 
 bool VisualIMUAlignment(map<double, ImageFrame> &all_image_frame, Vector3d* Bgs, Vector3d &g, VectorXd &x)
 {
+    TicToc t_total;
     solveGyroscopeBias(all_image_frame, Bgs);
 
     if(LinearAlignment(all_image_frame, g, x))
+    {
+        printf("[GRAVITY_TIMING] VisualIMUAlignment total: %.3f ms\n", t_total.toc());
         return true;
+    }
     else 
+    {
+        printf("[GRAVITY_TIMING] VisualIMUAlignment total: %.3f ms FAIL\n", t_total.toc());
         return false;
+    }
 }

@@ -866,13 +866,16 @@ bool Estimator::initialStructure()
         frame_it->second.T = T_pnp;
     }
     if (visualInitialAlign())
+    {
+        printf("[GRAVITY_TIMING] initialStructure total: %.3f ms (VisualIMUAlignment included)\n", t_sfm.toc());
         return true;
+    }
     else
     {
         ROS_INFO("misalign visual structure with IMU");
+        printf("[GRAVITY_TIMING] initialStructure total: %.3f ms FAIL\n", t_sfm.toc());
         return false;
     }
-
 }
 
 bool Estimator::visualInitialAlign()
