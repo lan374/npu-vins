@@ -957,15 +957,33 @@ void PoseGraph::loadPoseGraph()
     string file_path = POSE_GRAPH_SAVE_PATH + "pose_graph.txt";
     printf("lode pose graph from: %s \n", file_path.c_str());
     printf("pose graph loading...\n");
-    double total_keyframe_ms = 0, total_publish_ms = 0, total_io_ms = 0;
+
+    // 单帧元数据 (来自 pose_graph.txt)
+    struct PGLoadFrame
+    {
+        int index;
+        double time_stamp;
+        Vector3d VIO_T, PG_T;
+        Matrix3d VIO_R, PG_R;
+        int loop_index;
+        Eigen::Matrix<double, 8, 1> loop_info;
+        int keypoints_num;
+    };
+
+    // 阶段计时
+    double t_meta_ms = 0, t_io_ms = 0, t_kf_ms = 0, t_pub_ms = 0;
     TicToc t_io_total;
+
+    // ---------- 阶段1: 读元数据 (快, 单线程) ----------
+    TicToc t_meta;
     pFile = fopen (file_path.c_str(),"r");
     if (pFile == NULL)
     {
         printf("lode previous pose graph error: wrong previous pose graph path or no previous pose graph \n the system will start with new pose graph \n");
         return;
     }
-    int index;
+    vector<PGLoadFrame> frames;
+    int index, loop_index, keypoints_num;
     double time_stamp;
     double VIO_Tx, VIO_Ty, VIO_Tz;
     double PG_Tx, PG_Ty, PG_Tz;
@@ -973,112 +991,145 @@ void PoseGraph::loadPoseGraph()
     double PG_Qw, PG_Qx, PG_Qy, PG_Qz;
     double loop_info_0, loop_info_1, loop_info_2, loop_info_3;
     double loop_info_4, loop_info_5, loop_info_6, loop_info_7;
-    int loop_index;
-    int keypoints_num;
-    Eigen::Matrix<double, 8, 1 > loop_info;
-    int cnt = 0;
-    while (fscanf(pFile,"%d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %d %lf %lf %lf %lf %lf %lf %lf %lf %d", &index, &time_stamp, 
-                                    &VIO_Tx, &VIO_Ty, &VIO_Tz, 
-                                    &PG_Tx, &PG_Ty, &PG_Tz, 
-                                    &VIO_Qw, &VIO_Qx, &VIO_Qy, &VIO_Qz, 
-                                    &PG_Qw, &PG_Qx, &PG_Qy, &PG_Qz, 
+    while (fscanf(pFile,"%d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %d %lf %lf %lf %lf %lf %lf %lf %lf %d", &index, &time_stamp,
+                                    &VIO_Tx, &VIO_Ty, &VIO_Tz,
+                                    &PG_Tx, &PG_Ty, &PG_Tz,
+                                    &VIO_Qw, &VIO_Qx, &VIO_Qy, &VIO_Qz,
+                                    &PG_Qw, &PG_Qx, &PG_Qy, &PG_Qz,
                                     &loop_index,
-                                    &loop_info_0, &loop_info_1, &loop_info_2, &loop_info_3, 
+                                    &loop_info_0, &loop_info_1, &loop_info_2, &loop_info_3,
                                     &loop_info_4, &loop_info_5, &loop_info_6, &loop_info_7,
-                                    &keypoints_num) != EOF) 
+                                    &keypoints_num) != EOF)
     {
-        /*
-        printf("I read: %d %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %d %lf %lf %lf %lf %lf %lf %lf %lf %d\n", index, time_stamp, 
-                                    VIO_Tx, VIO_Ty, VIO_Tz, 
-                                    PG_Tx, PG_Ty, PG_Tz, 
-                                    VIO_Qw, VIO_Qx, VIO_Qy, VIO_Qz, 
-                                    PG_Qw, PG_Qx, PG_Qy, PG_Qz, 
-                                    loop_index,
-                                    loop_info_0, loop_info_1, loop_info_2, loop_info_3, 
-                                    loop_info_4, loop_info_5, loop_info_6, loop_info_7,
-                                    keypoints_num);
-        */
-        cv::Mat image;
-        // 加载阶段跳过 image 读取 (941张图 imread 约 38s, 回环检测不需要图像, 仅可视化用)
-        // 若需加载后可视化旧图, 可开启 DEBUG_IMAGE 时读取; 默认关闭以大幅缩短加载时间
-        if (false && DEBUG_IMAGE)
-        {
-            std::string image_path = POSE_GRAPH_SAVE_PATH + to_string(index) + "_image.png";
-            image = cv::imread(image_path.c_str(), 0);
-        }
-
-        Vector3d VIO_T(VIO_Tx, VIO_Ty, VIO_Tz);
-        Vector3d PG_T(PG_Tx, PG_Ty, PG_Tz);
-        Quaterniond VIO_Q;
-        VIO_Q.w() = VIO_Qw;
-        VIO_Q.x() = VIO_Qx;
-        VIO_Q.y() = VIO_Qy;
-        VIO_Q.z() = VIO_Qz;
-        Quaterniond PG_Q;
-        PG_Q.w() = PG_Qw;
-        PG_Q.x() = PG_Qx;
-        PG_Q.y() = PG_Qy;
-        PG_Q.z() = PG_Qz;
-        Matrix3d VIO_R, PG_R;
-        VIO_R = VIO_Q.toRotationMatrix();
-        PG_R = PG_Q.toRotationMatrix();
-        Eigen::Matrix<double, 8, 1 > loop_info;
-        loop_info << loop_info_0, loop_info_1, loop_info_2, loop_info_3, loop_info_4, loop_info_5, loop_info_6, loop_info_7;
+        PGLoadFrame f;
+        f.index = index;
+        f.time_stamp = time_stamp;
+        f.VIO_T = Vector3d(VIO_Tx, VIO_Ty, VIO_Tz);
+        f.PG_T = Vector3d(PG_Tx, PG_Ty, PG_Tz);
+        Quaterniond VIO_Q(VIO_Qw, VIO_Qx, VIO_Qy, VIO_Qz);
+        Quaterniond PG_Q(PG_Qw, PG_Qx, PG_Qy, PG_Qz);
+        f.VIO_R = VIO_Q.toRotationMatrix();
+        f.PG_R = PG_Q.toRotationMatrix();
+        f.loop_index = loop_index;
+        f.loop_info << loop_info_0, loop_info_1, loop_info_2, loop_info_3,
+                       loop_info_4, loop_info_5, loop_info_6, loop_info_7;
+        f.keypoints_num = keypoints_num;
 
         if (loop_index != -1)
             if (earliest_loop_index > loop_index || earliest_loop_index == -1)
-            {
                 earliest_loop_index = loop_index;
-            }
 
-        // load keypoints, brief_descriptors   
-        TicToc t_io;
-        string brief_path = POSE_GRAPH_SAVE_PATH + to_string(index) + "_briefdes.dat";
-        std::ifstream brief_file(brief_path, std::ios::binary);
-        string keypoints_path = POSE_GRAPH_SAVE_PATH + to_string(index) + "_keypoints.txt";
-        FILE *keypoints_file;
-        keypoints_file = fopen(keypoints_path.c_str(), "r");
-        vector<cv::KeyPoint> keypoints;
-        vector<cv::KeyPoint> keypoints_norm;
-        vector<BRIEF::bitset> brief_descriptors;
-        for (int i = 0; i < keypoints_num; i++)
-        {
-            BRIEF::bitset tmp_des;
-            brief_file >> tmp_des;
-            brief_descriptors.push_back(tmp_des);
-            cv::KeyPoint tmp_keypoint;
-            cv::KeyPoint tmp_keypoint_norm;
-            double p_x, p_y, p_x_norm, p_y_norm;
-            if(!fscanf(keypoints_file,"%lf %lf %lf %lf", &p_x, &p_y, &p_x_norm, &p_y_norm))
-                printf(" fail to load pose graph \n");
-            tmp_keypoint.pt.x = p_x;
-            tmp_keypoint.pt.y = p_y;
-            tmp_keypoint_norm.pt.x = p_x_norm;
-            tmp_keypoint_norm.pt.y = p_y_norm;
-            keypoints.push_back(tmp_keypoint);
-            keypoints_norm.push_back(tmp_keypoint_norm);
-        }
-        brief_file.close();
-        fclose(keypoints_file);
-        total_io_ms += t_io.toc();
-
-        KeyFrame* keyframe = new KeyFrame(time_stamp, index, VIO_T, VIO_R, PG_T, PG_R, image, loop_index, loop_info, keypoints, keypoints_norm, brief_descriptors);
-        TicToc t_kf;
-        loadKeyFrame(keyframe, 0);
-        double kf_ms = t_kf.toc();
-        total_keyframe_ms += kf_ms;
-        if (cnt % 20 == 0)
-        {
-            TicToc t_pub;
-            publish();
-            total_publish_ms += t_pub.toc();
-        }
-        cnt++;
+        frames.push_back(f);
     }
     fclose (pFile);
+    t_meta_ms = t_meta.toc();
+
+    int total = (int)frames.size();
+    printf("[PGLD_PAR] metadata %d frames in %.2f ms\n", total, t_meta_ms);
+    if (total == 0)
+    {
+        printf("load pose graph time: %f s\n", tmp_t.toc()/1000);
+        base_sequence = 0;
+        return;
+    }
+
+    // ---------- 阶段2: 并行 I/O + 解析, 构建 KeyFrame 对象 ----------
+    // 每帧只依赖自己的磁盘文件, 相互独立, 可并行读取; 完成后按下标有序交给 loadKeyFrame
+    vector<KeyFrame*> kf_ordered(total, NULL);
+    unsigned int n_threads = std::thread::hardware_concurrency();
+    if (n_threads == 0) n_threads = 4;
+    if (n_threads > (unsigned int)total) n_threads = (unsigned int)total;
+    if (n_threads > 8) n_threads = 8;   // I/O 并行收益有限, 限制线程数避免过度抢占
+
+    auto io_worker = [&](int begin, int end) {
+        cv::Mat image;   // 加载阶段跳过 image 读取 (回环检测不需要图像, 仅可视化用)
+        for (int k = begin; k < end; k++)
+        {
+            const PGLoadFrame &f = frames[k];
+            // load keypoints, brief_descriptors
+            string brief_path = POSE_GRAPH_SAVE_PATH + to_string(f.index) + "_briefdes.dat";
+            std::ifstream brief_file(brief_path, std::ios::binary);
+            string keypoints_path = POSE_GRAPH_SAVE_PATH + to_string(f.index) + "_keypoints.txt";
+            FILE *keypoints_file = fopen(keypoints_path.c_str(), "r");
+            vector<cv::KeyPoint> keypoints;
+            vector<cv::KeyPoint> keypoints_norm;
+            vector<BRIEF::bitset> brief_descriptors;
+            brief_descriptors.reserve(f.keypoints_num);
+            keypoints.reserve(f.keypoints_num);
+            keypoints_norm.reserve(f.keypoints_num);
+            for (int i = 0; i < f.keypoints_num; i++)
+            {
+                BRIEF::bitset tmp_des;
+                brief_file >> tmp_des;
+                brief_descriptors.push_back(tmp_des);
+                cv::KeyPoint tmp_keypoint;
+                cv::KeyPoint tmp_keypoint_norm;
+                double p_x, p_y, p_x_norm, p_y_norm;
+                if(!fscanf(keypoints_file,"%lf %lf %lf %lf", &p_x, &p_y, &p_x_norm, &p_y_norm))
+                    printf(" fail to load pose graph \n");
+                tmp_keypoint.pt.x = p_x;
+                tmp_keypoint.pt.y = p_y;
+                tmp_keypoint_norm.pt.x = p_x_norm;
+                tmp_keypoint_norm.pt.y = p_y_norm;
+                keypoints.push_back(tmp_keypoint);
+                keypoints_norm.push_back(tmp_keypoint_norm);
+            }
+            brief_file.close();
+            fclose(keypoints_file);
+
+            kf_ordered[k] = new KeyFrame(f.time_stamp, f.index, const_cast<Vector3d&>(f.VIO_T),
+                const_cast<Matrix3d&>(f.VIO_R), const_cast<Vector3d&>(f.PG_T),
+                const_cast<Matrix3d&>(f.PG_R), image, f.loop_index,
+                const_cast<Eigen::Matrix<double,8,1>&>(f.loop_info),
+                keypoints, keypoints_norm, brief_descriptors);
+        }
+    };
+
+    {
+        TicToc t_io;
+        vector<std::thread> threads;
+        threads.reserve(n_threads);
+        int chunk = (total + (int)n_threads - 1) / (int)n_threads;
+        for (unsigned int t = 0; t < n_threads; t++)
+        {
+            int begin = (int)t * chunk;
+            int end = std::min(begin + chunk, total);
+            if (begin >= end) break;
+            threads.emplace_back(io_worker, begin, end);
+        }
+        for (auto &th : threads)
+            th.join();
+        t_io_ms = t_io.toc();
+    }
+
+    // ---------- 阶段3: 有序 loadKeyFrame (串行, 内部 db.add 依赖全局顺序) ----------
+    int cnt = 0;
+    {
+        TicToc t_kf;
+        for (int k = 0; k < total; k++)
+        {
+            TicToc t_one;
+            loadKeyFrame(kf_ordered[k], 0);
+            t_kf_ms += t_one.toc();
+            if (cnt % 20 == 0)
+            {
+                TicToc t_pub;
+                publish();
+                t_pub_ms += t_pub.toc();
+            }
+            cnt++;
+        }
+        (void)t_kf;
+    }
+
+    printf("[PGLD_PAR] %u threads, parallel I/O %.2f ms, loadKeyFrame serial %.2f ms (avg %.2f ms), publish %.2f ms\n",
+           n_threads, t_io_ms, t_kf_ms, total > 0 ? t_kf_ms / total : 0.0, t_pub_ms);
     printf("load pose graph time: %f s\n", tmp_t.toc()/1000);
     printf("[LOAD_DETAIL] I/O %.2f ms, loadKeyFrame total %.2f ms (avg %.2f ms), publish total %.2f ms\n",
-           total_io_ms, total_keyframe_ms, total_keyframe_ms / (cnt > 0 ? cnt : 1), total_publish_ms);
+           t_io_ms, t_kf_ms, total > 0 ? t_kf_ms / total : 0.0, t_pub_ms);
+    // 正确性校验: db 应包含全部 keyframe, keyframelist 顺序应保持
+    printf("[PGLD_VERIFY] db.size() = %u, keyframelist.size() = %lu (expect %d each)\n",
+           db.size(), (unsigned long)keyframelist.size(), total);
     base_sequence = 0;
 }
 
