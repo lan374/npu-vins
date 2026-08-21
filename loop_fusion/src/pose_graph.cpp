@@ -428,7 +428,19 @@ void PoseGraph::addKeyFrameIntoVoc(KeyFrame* keyframe)
         image_pool[keyframe->index] = compressed_image;
     }
 
-    db.add(keyframe->brief_descriptors);
+    if (use_load_bowvec)
+    {
+        // 加载阶段: 直接 add 并行阶段预计算的 BowVector, 跳过重复的 transform (词袋转换)
+        // transform 是 db.add 的主要耗时 (BRIEF distance 逐描述子树遍历),
+        // 已并行完成; 此处 add(BowVector) 只写倒排索引, 串行开销小, 且保证 entry_id 连续
+        if (load_bowvec_idx < (int)load_bowvecs.size())
+            db.add(load_bowvecs[load_bowvec_idx++]);
+    }
+    else
+    {
+        // 在线正常路径: 标准 db.add (内部 transform)
+        db.add(keyframe->brief_descriptors);
+    }
 }
 
 void PoseGraph::optimize4DoF()
@@ -1033,9 +1045,12 @@ void PoseGraph::loadPoseGraph()
         return;
     }
 
-    // ---------- 阶段2: 并行 I/O + 解析, 构建 KeyFrame 对象 ----------
-    // 每帧只依赖自己的磁盘文件, 相互独立, 可并行读取; 完成后按下标有序交给 loadKeyFrame
+    // ---------- 阶段2: 并行 I/O + 解析 + 预计算 BowVector, 构建 KeyFrame ----------
+    // 每帧只依赖自己的磁盘文件, 相互独立, 可并行; 完成后按下标有序交给 loadKeyFrame.
+    // 并行阶段额外做 voc->transform (只读 voc, 线程安全), 把 db.add 里的词袋转换开销并行化,
+    // 串行阶段 addKeyFrameIntoVoc 直接 add 预计算的 BowVector (见 addKeyFrameIntoVoc).
     vector<KeyFrame*> kf_ordered(total, NULL);
+    load_bowvecs.resize(total);
     unsigned int n_threads = std::thread::hardware_concurrency();
     if (n_threads == 0) n_threads = 4;
     if (n_threads > (unsigned int)total) n_threads = (unsigned int)total;
@@ -1077,6 +1092,9 @@ void PoseGraph::loadPoseGraph()
             brief_file.close();
             fclose(keypoints_file);
 
+            // 预计算 BowVector: voc->transform 只读词袋, 多线程安全
+            voc->transform(brief_descriptors, load_bowvecs[k]);
+
             kf_ordered[k] = new KeyFrame(f.time_stamp, f.index, const_cast<Vector3d&>(f.VIO_T),
                 const_cast<Matrix3d&>(f.VIO_R), const_cast<Vector3d&>(f.PG_T),
                 const_cast<Matrix3d&>(f.PG_R), image, f.loop_index,
@@ -1102,9 +1120,11 @@ void PoseGraph::loadPoseGraph()
         t_io_ms = t_io.toc();
     }
 
-    // ---------- 阶段3: 有序 loadKeyFrame (串行, 内部 db.add 依赖全局顺序) ----------
+    // ---------- 阶段3: 有序 loadKeyFrame (串行, 内部 db.add 用预计算 BowVector, 保持 entry_id 连续) ----------
     int cnt = 0;
     {
+        use_load_bowvec = true;   // 加载阶段: addKeyFrameIntoVoc 用预计算 BowVector (跳过重复 transform)
+        load_bowvec_idx = 0;
         TicToc t_kf;
         for (int k = 0; k < total; k++)
         {
@@ -1119,6 +1139,9 @@ void PoseGraph::loadPoseGraph()
             }
             cnt++;
         }
+        use_load_bowvec = false;
+        load_bowvecs.clear();      // 释放预计算 BowVector 内存
+        load_bowvecs.shrink_to_fit();
         (void)t_kf;
     }
 

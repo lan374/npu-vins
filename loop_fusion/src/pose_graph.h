@@ -93,6 +93,14 @@ private:
 	BriefDatabase db;
 	BriefVocabulary* voc;
 
+	// 并行 db.add 支持 (仅加载阶段用):
+	// loadPoseGraph 并行阶段对每帧预计算 BowVector (只读 voc, 线程安全),
+	// 串行阶段 addKeyFrameIntoVoc 直接 add 预计算的 BowVector, 跳过重复 transform.
+	// 保证 entry_id 连续, db 内容与串行加载一致, 回环检测路径不变.
+	std::vector<DBoW2::BowVector> load_bowvecs;
+	int load_bowvec_idx = 0;
+	bool use_load_bowvec = false;
+
 	ros::Publisher pub_pg_path;
 	ros::Publisher pub_base_path;
 	ros::Publisher pub_pose_graph;
