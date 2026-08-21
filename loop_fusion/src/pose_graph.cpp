@@ -336,7 +336,7 @@ int PoseGraph::detectLoop(KeyFrame* keyframe, int frame_index)
 {
     // put image into image_pool; for visualization
     cv::Mat compressed_image;
-    if (DEBUG_IMAGE)
+    if (DEBUG_IMAGE && !keyframe->image.empty())
     {
         int feature_num = keyframe->keypoints.size();
         cv::resize(keyframe->image, compressed_image, cv::Size(376, 240));
@@ -420,7 +420,7 @@ void PoseGraph::addKeyFrameIntoVoc(KeyFrame* keyframe)
 {
     // put image into image_pool; for visualization
     cv::Mat compressed_image;
-    if (DEBUG_IMAGE)
+    if (DEBUG_IMAGE && !keyframe->image.empty())
     {
         int feature_num = keyframe->keypoints.size();
         cv::resize(keyframe->image, compressed_image, cv::Size(376, 240));
@@ -957,6 +957,8 @@ void PoseGraph::loadPoseGraph()
     string file_path = POSE_GRAPH_SAVE_PATH + "pose_graph.txt";
     printf("lode pose graph from: %s \n", file_path.c_str());
     printf("pose graph loading...\n");
+    double total_keyframe_ms = 0, total_publish_ms = 0, total_io_ms = 0;
+    TicToc t_io_total;
     pFile = fopen (file_path.c_str(),"r");
     if (pFile == NULL)
     {
@@ -997,10 +999,11 @@ void PoseGraph::loadPoseGraph()
                                     keypoints_num);
         */
         cv::Mat image;
-        std::string image_path, descriptor_path;
-        if (DEBUG_IMAGE)
+        // 加载阶段跳过 image 读取 (941张图 imread 约 38s, 回环检测不需要图像, 仅可视化用)
+        // 若需加载后可视化旧图, 可开启 DEBUG_IMAGE 时读取; 默认关闭以大幅缩短加载时间
+        if (false && DEBUG_IMAGE)
         {
-            image_path = POSE_GRAPH_SAVE_PATH + to_string(index) + "_image.png";
+            std::string image_path = POSE_GRAPH_SAVE_PATH + to_string(index) + "_image.png";
             image = cv::imread(image_path.c_str(), 0);
         }
 
@@ -1029,6 +1032,7 @@ void PoseGraph::loadPoseGraph()
             }
 
         // load keypoints, brief_descriptors   
+        TicToc t_io;
         string brief_path = POSE_GRAPH_SAVE_PATH + to_string(index) + "_briefdes.dat";
         std::ifstream brief_file(brief_path, std::ios::binary);
         string keypoints_path = POSE_GRAPH_SAVE_PATH + to_string(index) + "_keypoints.txt";
@@ -1056,17 +1060,25 @@ void PoseGraph::loadPoseGraph()
         }
         brief_file.close();
         fclose(keypoints_file);
+        total_io_ms += t_io.toc();
 
         KeyFrame* keyframe = new KeyFrame(time_stamp, index, VIO_T, VIO_R, PG_T, PG_R, image, loop_index, loop_info, keypoints, keypoints_norm, brief_descriptors);
+        TicToc t_kf;
         loadKeyFrame(keyframe, 0);
+        double kf_ms = t_kf.toc();
+        total_keyframe_ms += kf_ms;
         if (cnt % 20 == 0)
         {
+            TicToc t_pub;
             publish();
+            total_publish_ms += t_pub.toc();
         }
         cnt++;
     }
     fclose (pFile);
     printf("load pose graph time: %f s\n", tmp_t.toc()/1000);
+    printf("[LOAD_DETAIL] I/O %.2f ms, loadKeyFrame total %.2f ms (avg %.2f ms), publish total %.2f ms\n",
+           total_io_ms, total_keyframe_ms, total_keyframe_ms / (cnt > 0 ? cnt : 1), total_publish_ms);
     base_sequence = 0;
 }
 

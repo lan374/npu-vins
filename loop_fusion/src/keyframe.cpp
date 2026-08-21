@@ -64,7 +64,7 @@ KeyFrame::KeyFrame(double _time_stamp, int _index, Vector3d &_vio_T_w_i, Matrix3
 	vio_R_w_i = _R_w_i;
 	T_w_i = _T_w_i;
 	R_w_i = _R_w_i;
-	if (DEBUG_IMAGE)
+	if (DEBUG_IMAGE && !_image.empty())
 	{
 		image = _image.clone();
 		cv::resize(image, thumbnail, cv::Size(80, 60));
