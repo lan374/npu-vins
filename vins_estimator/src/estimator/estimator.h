@@ -203,4 +203,12 @@ class Estimator
 
     bool initFirstPoseFlag;
     bool initThreadFlag;
+    // [重力鲁棒性] 起始是否非静止启动(加速度变化超阈值), 触发运动补偿与 g 方向校验
+    bool init_first_nonstatic;
+    // 起始窗口归一化平均加速度方向 (运动补偿后), 用于非静止启动时校验解出的重力方向一致性
+    Eigen::Vector3d init_aver_acc_dir;
+    // 起始窗口加速度变化阈值 (m/s^2): 小于此值视为准静止, 大于此值视为非静止启动
+    static const double INIT_STATIC_ACC_VAR_THRESHOLD;
+    // 非静止启动时, 解出的重力 g 与起始平均加速度方向的允许夹角阈值 (rad)
+    static const double GRAVITY_DIR_ANGLE_THRESHOLD;
 };

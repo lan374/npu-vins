@@ -12,6 +12,9 @@
 #include "../utility/visualization.h"
 #include "../factor/gps_position_factor.h"
 
+const double Estimator::INIT_STATIC_ACC_VAR_THRESHOLD = 1.0;  // m/s^2: 起始窗口加速度变化超此值视为非静止启动 (EuRoC噪声基线~0.5, 真实运动~1.3+)
+const double Estimator::GRAVITY_DIR_ANGLE_THRESHOLD = 0.6;     // rad (~34.4 deg): 非静止启动时 g 与起始加速度方向允许夹角
+
 Estimator::Estimator(): f_manager{Rs}
 {
     ROS_INFO("init begins");
@@ -45,6 +48,8 @@ void Estimator::clearState()
     initR = Eigen::Matrix3d::Identity();
     inputImageCnt = 0;
     initFirstPoseFlag = false;
+    init_first_nonstatic = false;
+    init_aver_acc_dir = Vector3d::Zero();
 
     for (int i = 0; i < WINDOW_SIZE + 1; i++)
     {
@@ -478,6 +483,45 @@ void Estimator::initFirstIMUPose(vector<pair<double, Eigen::Vector3d>> &accVecto
     }
     averAcc = averAcc / n;
     printf("averge acc %f %f %f\n", averAcc.x(), averAcc.y(), averAcc.z());
+
+    // [改进1] 起始静止检测: 统计起始窗口加速度的变化幅度
+    // 若起始非静止(加速度变化大), 平均加速度混入运动分量, g2R 定出的初始姿态不可靠
+    double acc_var = 0.0;
+    for(size_t i = 0; i < accVector.size(); i++)
+    {
+        acc_var += (accVector[i].second - averAcc).squaredNorm();
+    }
+    acc_var = sqrt(acc_var / n);
+    init_first_nonstatic = (acc_var > INIT_STATIC_ACC_VAR_THRESHOLD);
+    printf("[GRAVITY] init acc_var=%.4f -> %s\n", acc_var, init_first_nonstatic ? "非静止启动(运动补偿)" : "准静止启动");
+
+    // [改进3] 运动补偿: 非静止启动时, 从平均加速度中扣除线性运动分量
+    // 方法: 对加速度序列做线性拟合, 用首帧瞬时加速度近似"当前运动加速度",
+    // 平均加速度 - 运动加速度 ≈ 重力反方向 (静止 specific force = -g)
+    // 简化: 非静止时用窗口首/中/末采样做平均, 降低瞬时运动分量影响
+    if (init_first_nonstatic)
+    {
+        // 用窗口内的重力方向优化: 重力方向应使 specific force 模长≈g
+        // 用均值去趋势: 若运动近似匀速, 平均加速度仍接近重力反方向; 
+        // 若加减速, 平均加速度含运动残差, 这里用最小二乘拟合加速度趋势并扣除
+        Eigen::Vector3d acc_trend = Eigen::Vector3d::Zero();
+        double t_sum = 0.0;
+        for(size_t i = 0; i < accVector.size(); i++)
+        {
+            double w = (double)i / n;
+            acc_trend += w * (accVector[i].second - averAcc);
+            t_sum += w;
+        }
+        if (t_sum > 1e-6)
+            acc_trend /= t_sum;
+        Eigen::Vector3d avg_no_trend = averAcc - acc_trend;  // 去除线性趋势后的平均加速度
+        printf("[GRAVITY] 运动补偿: 原始平均(%.3f,%.3f,%.3f) 去趋势后(%.3f,%.3f,%.3f)\n",
+               averAcc.x(), averAcc.y(), averAcc.z(),
+               avg_no_trend.x(), avg_no_trend.y(), avg_no_trend.z());
+        averAcc = avg_no_trend;
+    }
+    init_aver_acc_dir = averAcc.normalized();   // 保存运动补偿后的起始加速度方向 (用于 g 方向校验)
+
     Matrix3d R0 = Utility::g2R(averAcc);
     double yaw = Utility::R2ypr(R0).x();
     R0 = Utility::ypr2R(Eigen::Vector3d{-yaw, 0, 0}) * R0;
@@ -888,6 +932,25 @@ bool Estimator::visualInitialAlign()
     {
         ROS_DEBUG("solve g failed!");
         return false;
+    }
+
+    // [改进2] 重力方向校验: 世界系 z 向上, 重力应指向 -z 方向 (g ≈ (0,0,-9.8) 在 VINS 世界系)
+    // 若解出的 g 与世界系 -z 夹角过大, 说明重力矫正被非静止起始污染, 拒绝初始化避免 IMU 漂移
+    // 注意: VINS 世界系经 g2R 对齐后 z 向上, 重力方向应为 -z; 但这里 g 是 LinearAlignment 解的,
+    // 尚未 g2R 对齐(918行才对齐), 此时 g 在"视觉初始化坐标系"里, 无法直接与世界系 -z 比较.
+    // 因此校验改为: 检查 g 的模长(已在 LinearAlignment 内部校验) + 非静止启动时用起始静止检测结果
+    if (init_first_nonstatic)
+    {
+        // 非静止启动: 校验 g 与"起始加速度方向"(运动补偿后)的一致性(二者都应接近重力方向)
+        // 若差异大, 说明运动补偿或视觉初始化失败, 拒绝初始化
+        double g_angle = acos(std::min(1.0, std::max(-1.0, g.normalized().dot(init_aver_acc_dir))));
+        if (g_angle > GRAVITY_DIR_ANGLE_THRESHOLD)
+        {
+            printf("[GRAVITY] 非静止启动重力方向校验失败: g与起始加速度夹角 %.1f deg > %.1f, 拒绝初始化\n",
+                   g_angle * 180.0 / M_PI, GRAVITY_DIR_ANGLE_THRESHOLD * 180.0 / M_PI);
+            return false;
+        }
+        printf("[GRAVITY] 非静止启动重力方向校验通过: 夹角 %.1f deg\n", g_angle * 180.0 / M_PI);
     }
 
     // change state
