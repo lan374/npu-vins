@@ -8,6 +8,7 @@
  *******************************************************/
 
 #include "estimator.h"
+#include <omp.h>
 #include "../utility/debug_logger.h"
 #include "../utility/visualization.h"
 #include "../factor/gps_position_factor.h"
@@ -271,6 +272,8 @@ bool Estimator::getAlignedGPSForFrame(double frame_t, Vector3d &gps_xyz_vio, dou
 bool Estimator::inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1)
 {
     inputImageCnt++;
+    cv::RNG &rng = cv::theRNG();
+    rng.state = 42;
     map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> featureFrame;
     TicToc featureTrackerTime;
 
@@ -397,6 +400,7 @@ bool Estimator::IMUAvailable(double t)
 
 void Estimator::processMeasurements()
 {
+    omp_set_num_threads(1);
     // 固定本线程的 OpenCV RANSAC 随机种子 (cv::theRNG 是线程局部, main 线程设置不影响此处;
     // 不设则每次运行用系统时间种子 → VIO 非确定性, 同一数据两次运行轨迹不同 → 预建图导航漂移)
     cv::RNG &rng = cv::theRNG();
@@ -1671,16 +1675,20 @@ void Estimator::slideWindowOld()
 
 void Estimator::getPoseInWorldFrame(Eigen::Matrix4d &T)
 {
+    mProcess.lock();
     T = Eigen::Matrix4d::Identity();
     T.block<3, 3>(0, 0) = Rs[frame_count];
     T.block<3, 1>(0, 3) = Ps[frame_count];
+    mProcess.unlock();
 }
 
 void Estimator::getPoseInWorldFrame(int index, Eigen::Matrix4d &T)
 {
+    mProcess.lock();
     T = Eigen::Matrix4d::Identity();
     T.block<3, 3>(0, 0) = Rs[index];
     T.block<3, 1>(0, 3) = Ps[index];
+    mProcess.unlock();
 }
 
 void Estimator::requestStop()
