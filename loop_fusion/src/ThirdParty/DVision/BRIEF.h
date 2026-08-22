@@ -161,7 +161,18 @@ public:
    */
   inline static int distance(const bitset &a, const bitset &b)
   {
-    return (a^b).count();
+    // 快路径: 直接按底层 block 异或 + popcount, 避免 (a^b) 构造临时 bitset 的开销.
+    // 结果与 (a^b).count() 完全一致 (逐位 Hamming 距离), 用于词袋树下降与 BRIEF 匹配.
+    const int nblocks = (int)a.num_blocks();
+    if (nblocks != (int)b.num_blocks() || nblocks <= 0 || nblocks > 8)
+      return (int)(a^b).count(); // fallback (异常长度/尺寸不一致)
+    unsigned long ablocks[8], bblocks[8];
+    boost::to_block_range(a, ablocks);
+    boost::to_block_range(b, bblocks);
+    int d = 0;
+    for (int i = 0; i < nblocks; i++)
+      d += __builtin_popcountll(ablocks[i] ^ bblocks[i]);
+    return d;
   }
 
 protected:

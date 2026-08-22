@@ -1218,8 +1218,8 @@ void TemplatedVocabulary<TDescriptor,F>::transform(const TDescriptor &feature,
   WordId &word_id, WordValue &weight, NodeId *nid, int levelsup) const
 { 
   // propagate the feature down the tree
-  std::vector<NodeId> nodes;
-  typename std::vector<NodeId>::const_iterator nit;
+  // (优化: 直接引用 children, 避免每特征分配 std::vector<NodeId> nodes 并在每层拷贝,
+  //  显著降低词袋转换的开销; 逻辑与原实现完全一致)
 
   // level at which the node must be stored in nid, if given
   const int nid_level = m_L - levelsup;
@@ -1231,12 +1231,12 @@ void TemplatedVocabulary<TDescriptor,F>::transform(const TDescriptor &feature,
   do
   {
     ++current_level;
-    nodes = m_nodes[final_id].children;
+    const std::vector<NodeId> &nodes = m_nodes[final_id].children;
     final_id = nodes[0];
  
     double best_d = F::distance(feature, m_nodes[final_id].descriptor);
 
-    for(nit = nodes.begin() + 1; nit != nodes.end(); ++nit)
+    for(typename std::vector<NodeId>::const_iterator nit = nodes.begin() + 1; nit != nodes.end(); ++nit)
     {
       NodeId id = *nit;
       double d = F::distance(feature, m_nodes[id].descriptor);

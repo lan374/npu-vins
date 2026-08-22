@@ -54,7 +54,7 @@ KeyFrame::KeyFrame(double _time_stamp, int _index, Vector3d &_vio_T_w_i, Matrix3
 // load previous keyframe
 KeyFrame::KeyFrame(double _time_stamp, int _index, Vector3d &_vio_T_w_i, Matrix3d &_vio_R_w_i, Vector3d &_T_w_i, Matrix3d &_R_w_i,
 					cv::Mat &_image, int _loop_index, Eigen::Matrix<double, 8, 1 > &_loop_info,
-					vector<cv::KeyPoint> &_keypoints, vector<cv::KeyPoint> &_keypoints_norm, vector<BRIEF::bitset> &_brief_descriptors)
+					vector<cv::KeyPoint> _keypoints, vector<cv::KeyPoint> _keypoints_norm, vector<BRIEF::bitset> _brief_descriptors)
 {
 	time_stamp = _time_stamp;
 	index = _index;
@@ -77,9 +77,9 @@ KeyFrame::KeyFrame(double _time_stamp, int _index, Vector3d &_vio_T_w_i, Matrix3
 	loop_info = _loop_info;
 	has_fast_point = false;
 	sequence = 0;
-	keypoints = _keypoints;
-	keypoints_norm = _keypoints_norm;
-	brief_descriptors = _brief_descriptors;
+	keypoints = std::move(_keypoints);
+	keypoints_norm = std::move(_keypoints_norm);
+	brief_descriptors = std::move(_brief_descriptors);
 }
 
 

@@ -1051,15 +1051,24 @@ void PoseGraph::loadPoseGraph()
     // 串行阶段 addKeyFrameIntoVoc 直接 add 预计算的 BowVector (见 addKeyFrameIntoVoc).
     vector<KeyFrame*> kf_ordered(total, NULL);
     load_bowvecs.resize(total);
+    // 线程数: transform (词袋转换) 是 compute-bound 且已用 block 距离优化加速,
+    // 提高并发线程数显著降低其墙钟时间; I/O (内存带宽受限) 也能随线程数受益.
+    // 上限 20, 给节点其它线程 (main/process/optimize/ros) 留余量, 避免过度抢占.
     unsigned int n_threads = std::thread::hardware_concurrency();
     if (n_threads == 0) n_threads = 4;
     if (n_threads > (unsigned int)total) n_threads = (unsigned int)total;
-    if (n_threads > 8) n_threads = 8;   // I/O 并行收益有限, 限制线程数避免过度抢占
+    if (n_threads > 20) n_threads = 20;
 
-    auto io_worker = [&](int begin, int end) {
+    // 细分计时: I/O+解析 与 transform 各线程累计 (毫秒), 按线程槽位写入避免锁
+    std::vector<double> t_io_inner_perthread(n_threads, 0.0);
+    std::vector<double> t_tr_inner_perthread(n_threads, 0.0);
+
+    auto io_worker = [&](int tid, int begin, int end) {
         cv::Mat image;   // 加载阶段跳过 image 读取 (回环检测不需要图像, 仅可视化用)
+        double t_io_sum = 0, t_tr_sum = 0;
         for (int k = begin; k < end; k++)
         {
+            TicToc t_io_inner;
             const PGLoadFrame &f = frames[k];
             // load keypoints, brief_descriptors
             string brief_path = POSE_GRAPH_SAVE_PATH + to_string(f.index) + "_briefdes.dat";
@@ -1072,11 +1081,23 @@ void PoseGraph::loadPoseGraph()
             brief_descriptors.reserve(f.keypoints_num);
             keypoints.reserve(f.keypoints_num);
             keypoints_norm.reserve(f.keypoints_num);
+            // 快速解析 briefdes: 每行 256 位 0/1 串, 直接构造 4 个 uint64 block,
+            // 避免 dynamic_bitset 的 >> 逐字符解析 (大幅降低 I/O 解析开销).
+            std::string line;
+            line.reserve(260);
             for (int i = 0; i < f.keypoints_num; i++)
             {
-                BRIEF::bitset tmp_des;
-                brief_file >> tmp_des;
-                brief_descriptors.push_back(tmp_des);
+                std::getline(brief_file, line);
+                BRIEF::bitset tmp_des(256);
+                {
+                    unsigned long blk[4] = {0, 0, 0, 0};
+                    const char *p = line.c_str();
+                    // 256 bits = 4 * 64; line[0] 是最高位 (MSB)
+                    for (int b = 0; b < 256; b++)
+                        if (p[b] == '1') blk[3 - (b >> 6)] |= (1UL << (b & 63));
+                    boost::from_block_range(blk, blk + 4, tmp_des);
+                }
+                brief_descriptors.push_back(std::move(tmp_des));
                 cv::KeyPoint tmp_keypoint;
                 cv::KeyPoint tmp_keypoint_norm;
                 double p_x, p_y, p_x_norm, p_y_norm;
@@ -1091,16 +1112,21 @@ void PoseGraph::loadPoseGraph()
             }
             brief_file.close();
             fclose(keypoints_file);
+            t_io_sum += t_io_inner.toc();
 
             // 预计算 BowVector: voc->transform 只读词袋, 多线程安全
+            TicToc t_tr_inner;
             voc->transform(brief_descriptors, load_bowvecs[k]);
+            t_tr_sum += t_tr_inner.toc();
 
             kf_ordered[k] = new KeyFrame(f.time_stamp, f.index, const_cast<Vector3d&>(f.VIO_T),
                 const_cast<Matrix3d&>(f.VIO_R), const_cast<Vector3d&>(f.PG_T),
                 const_cast<Matrix3d&>(f.PG_R), image, f.loop_index,
                 const_cast<Eigen::Matrix<double,8,1>&>(f.loop_info),
-                keypoints, keypoints_norm, brief_descriptors);
+                std::move(keypoints), std::move(keypoints_norm), std::move(brief_descriptors));
         }
+        t_io_inner_perthread[tid] = t_io_sum;
+        t_tr_inner_perthread[tid] = t_tr_sum;
     };
 
     {
@@ -1113,11 +1139,19 @@ void PoseGraph::loadPoseGraph()
             int begin = (int)t * chunk;
             int end = std::min(begin + chunk, total);
             if (begin >= end) break;
-            threads.emplace_back(io_worker, begin, end);
+            threads.emplace_back(io_worker, (int)t, begin, end);
         }
         for (auto &th : threads)
             th.join();
         t_io_ms = t_io.toc();
+    }
+
+    // 汇总各线程累计耗时
+    double t_io_inner_ms = 0, t_tr_inner_ms = 0;
+    for (unsigned int t = 0; t < n_threads; t++)
+    {
+        t_io_inner_ms += t_io_inner_perthread[t];
+        t_tr_inner_ms += t_tr_inner_perthread[t];
     }
 
     // ---------- 阶段3: 有序 loadKeyFrame (串行, 内部 db.add 用预计算 BowVector, 保持 entry_id 连续) ----------
@@ -1145,8 +1179,8 @@ void PoseGraph::loadPoseGraph()
         (void)t_kf;
     }
 
-    printf("[PGLD_PAR] %u threads, parallel I/O %.2f ms, loadKeyFrame serial %.2f ms (avg %.2f ms), publish %.2f ms\n",
-           n_threads, t_io_ms, t_kf_ms, total > 0 ? t_kf_ms / total : 0.0, t_pub_ms);
+    printf("[PGLD_PAR] %u threads, parallel I/O %.2f ms (inner I/O sum %.2f ms, transform sum %.2f ms), loadKeyFrame serial %.2f ms (avg %.2f ms), publish %.2f ms\n",
+           n_threads, t_io_ms, t_io_inner_ms, t_tr_inner_ms, t_kf_ms, total > 0 ? t_kf_ms / total : 0.0, t_pub_ms);
     printf("load pose graph time: %f s\n", tmp_t.toc()/1000);
     printf("[LOAD_DETAIL] I/O %.2f ms, loadKeyFrame total %.2f ms (avg %.2f ms), publish total %.2f ms\n",
            t_io_ms, t_kf_ms, total > 0 ? t_kf_ms / total : 0.0, t_pub_ms);
