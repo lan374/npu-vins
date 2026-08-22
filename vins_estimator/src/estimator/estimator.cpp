@@ -14,6 +14,10 @@
 
 Estimator::Estimator(): f_manager{Rs}
 {
+    // 固定全局 OpenCV RANSAC 随机种子 (cv::theRNG 是线程局部, 这里覆盖 estimator 所在线程;
+    // 配合 processMeasurements 里的设置, 消除 VIO 非确定性 → 同一数据两次运行一致)
+    cv::theRNG().state = 42;
+    srand(42);
     ROS_INFO("init begins");
     initThreadFlag = false;
     clearState();
@@ -392,6 +396,10 @@ bool Estimator::IMUAvailable(double t)
 
 void Estimator::processMeasurements()
 {
+    // 固定本线程的 OpenCV RANSAC 随机种子 (cv::theRNG 是线程局部, main 线程设置不影响此处;
+    // 不设则每次运行用系统时间种子 → VIO 非确定性, 同一数据两次运行轨迹不同 → 预建图导航漂移)
+    cv::RNG &rng = cv::theRNG();
+    rng.state = 42;
     while (1)
     {
         //printf("process measurments\n");
