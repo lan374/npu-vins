@@ -11,6 +11,8 @@
  
 #include <thread>
 #include <mutex>
+#include <atomic>
+#include <functional>
 #include <std_msgs/Header.h>
 #include <std_msgs/Float32.h>
 #include <ceres/ceres.h>
@@ -49,7 +51,7 @@ class Estimator
     void initFirstPose(Eigen::Vector3d p, Eigen::Matrix3d r);
     void inputIMU(double t, const Vector3d &linearAcceleration, const Vector3d &angularVelocity);
     void inputFeature(double t, const map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> &featureFrame);
-    void inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1 = cv::Mat());
+    bool inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1 = cv::Mat());
     void processIMU(double t, double dt, const Vector3d &linear_acceleration, const Vector3d &angular_velocity);
     void processImage(const map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> &image, const double header);
     void processMeasurements();
@@ -203,4 +205,16 @@ class Estimator
 
     bool initFirstPoseFlag;
     bool initThreadFlag;
+
+    // ---- 确定性/离线测试钩子 ----
+    // process 线程每处理完一帧, 记录该帧 header (供外部等待/读取, 消除主线程读 pose 与
+    // process 线程写 pose 的数据竞争; 无锁读, 写方只在 mProcess 锁内更新)
+    std::atomic<double> lastProcessedHeader{-1.0};
+    // 优雅停机: 置位后 processMeasurements 循环退出, 解决多线程下析构 join 永久阻塞
+    std::atomic<bool> stopThread{false};
+    void requestStop();
+    // 等待 process 线程处理完 header=t 的帧 (超时毫秒, 默认 300s; 返回是否就绪)
+    bool waitForProcessed(double t, int timeout_ms = 300000);
+    // 若 header=t 的帧已处理完, 返回其处理后的滑窗最新位姿 (mProcess 锁内读取, 线程安全)
+    bool getProcessedPoseInWorldFrame(double t, Eigen::Matrix4d &T);
 };

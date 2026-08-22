@@ -171,12 +171,18 @@ int main(int argc, char **argv)
             printf("cannot read %s\n", img_path.c_str());
             continue;
         }
-        estimator.inputImage(t_img, im);
+        bool pushed = estimator.inputImage(t_img, im);
+
+        // 确定性关键: 只有 push 进优化器的帧才需要等 process 线程处理完再读 pose,
+        // 否则读到的 pose 与 process 线程的写入竞争 → 两次运行输出不同。
+        // (被 FREQ 门控跳过的帧不 push, pose 不变, 直接读当前 pose 与 MT=0 语义一致)
+        if (pushed)
+            estimator.waitForProcessed(t_img);
 
         if (outFile != NULL)
         {
             Eigen::Matrix<double, 4, 4> pose;
-            estimator.getPoseInWorldFrame(pose);
+            estimator.getProcessedPoseInWorldFrame(t_img, pose);
             Eigen::Quaterniond q(pose.block<3, 3>(0, 0));
             fprintf(outFile, "%lld,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",
                     (long long)(t_img * 1e9), pose(0, 3), pose(1, 3), pose(2, 3),
@@ -187,6 +193,9 @@ int main(int argc, char **argv)
     }
     if (outFile != NULL)
         fclose(outFile);
+    // 请求 process 线程退出, 避免析构 join 永久阻塞 (输出已逐帧同步写完)
+    if (MULTIPLE_THREAD)
+        estimator.requestStop();
     printf("done, wrote %svio.csv\n", out_dir.c_str());
     return 0;
 }
