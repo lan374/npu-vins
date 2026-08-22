@@ -18,6 +18,7 @@
 #include <sensor_msgs/image_encodings.h>
 #include <visualization_msgs/Marker.h>
 #include <std_msgs/Bool.h>
+#include <std_msgs/Empty.h>
 #include <cv_bridge/cv_bridge.h>
 #include <iostream>
 #include <ros/package.h>
@@ -398,6 +399,16 @@ void command()
     }
 }
 
+// [建图辅助] 通过 topic 触发保存 (后台运行时 getchar 不可用)
+void save_trigger(const std_msgs::Empty::ConstPtr& msg)
+{
+    printf("[SAVE_TRIGGER] 收到保存指令, 保存 pose graph\n");
+    m_process.lock();
+    posegraph.savePoseGraph();
+    m_process.unlock();
+    printf("save pose graph finish\n");
+}
+
 int main(int argc, char **argv)
 {
     ros::init(argc, argv, "loop_fusion");
@@ -471,6 +482,7 @@ int main(int argc, char **argv)
     ros::Subscriber sub_extrinsic = n.subscribe("/vins_estimator/extrinsic", 2000, extrinsic_callback);
     ros::Subscriber sub_point = n.subscribe("/vins_estimator/keyframe_point", 2000, point_callback);
     ros::Subscriber sub_margin_point = n.subscribe("/vins_estimator/margin_cloud", 2000, margin_point_callback);
+    ros::Subscriber sub_save = n.subscribe("/pose_graph/save_trigger", 1, save_trigger);
 
     if (LOAD_PREVIOUS_POSE_GRAPH)
     {

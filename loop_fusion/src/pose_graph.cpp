@@ -71,8 +71,27 @@ void PoseGraph::addKeyFrame(KeyFrame* cur_kf, bool flag_detect_loop)
     //shift to base frame
     Vector3d vio_P_cur;
     Matrix3d vio_R_cur;
+
+    // [方案A] 起始 yaw 对齐: 在线第一个关键帧时, 用地图起始帧对齐 yaw+平移
+    // 使在线轨迹从一开始就与地图同系, 避免回环猛然 shift 造成跳变漂移.
+    // 前提: 导航起点对应地图起点 (真实任务由起始点 GPS/手动指定保证).
+    // 仅对在线帧 (flag_detect_loop=true) 且地图已加载且未对齐时执行一次.
+    if (map_loaded && !map_aligned && flag_detect_loop)
+    {
+        cur_kf->getVioPose(vio_P_cur, vio_R_cur);   // 当前在线 VIO 起始位姿 (未转换)
+        // 单目+IMU: roll/pitch 已由重力对齐, 只需对齐 yaw+平移
+        w_r_vio = map_origin_R * vio_R_cur.transpose();
+        w_t_vio = map_origin_T - w_r_vio * vio_P_cur;
+        map_aligned = true;
+        printf("[MAP_ALIGN] 起始yaw对齐: 在线起点(%.3f,%.3f,%.3f) -> 地图起点(%.3f,%.3f,%.3f)\n",
+               vio_P_cur.x(), vio_P_cur.y(), vio_P_cur.z(),
+               map_origin_T.x(), map_origin_T.y(), map_origin_T.z());
+    }
+
     if (sequence_cnt != cur_kf->sequence)
     {
+        printf("[SEQ] sequence_cnt %d != cur_kf->sequence %d -> 触发新序列, 重置w_r_vio/w_t_vio\n",
+               sequence_cnt, cur_kf->sequence);
         sequence_cnt++;
         sequence_loop.push_back(0);
         w_t_vio = Eigen::Vector3d(0, 0, 0);
@@ -134,6 +153,8 @@ void PoseGraph::addKeyFrame(KeyFrame* cur_kf, bool flag_detect_loop)
             // shift vio pose of whole sequence to the world frame
             if (old_kf->sequence != cur_kf->sequence && sequence_loop[cur_kf->sequence] == 0)
             {  
+                printf("[LOOP] 回环坐标转换: old_kf(地图, seq=%d) cur_kf(在线, seq=%d), shift_t norm=%.3f shift_yaw=%.2f\n",
+                       old_kf->sequence, cur_kf->sequence, shift_t.norm(), shift_yaw * 180.0 / M_PI);
                 w_r_vio = shift_r;
                 w_t_vio = shift_t;
                 vio_P_cur = w_r_vio * vio_P_cur + w_t_vio;
@@ -1037,6 +1058,15 @@ void PoseGraph::loadPoseGraph()
     fclose (pFile);
     t_meta_ms = t_meta.toc();
 
+    // 记录地图起始帧位姿 (用于方案A起始yaw对齐)
+    if (!frames.empty())
+    {
+        map_loaded = true;
+        map_origin_T = frames[0].PG_T;
+        map_origin_R = frames[0].PG_R;
+        printf("[MAP_ORIGIN] 地图起始帧: T=(%.3f,%.3f,%.3f)\n", map_origin_T.x(), map_origin_T.y(), map_origin_T.z());
+    }
+
     int total = (int)frames.size();
     printf("[PGLD_PAR] metadata %d frames in %.2f ms\n", total, t_meta_ms);
     if (total == 0)
@@ -1197,6 +1227,16 @@ void PoseGraph::loadPoseGraph()
     printf("[PGLD_VERIFY] db.size() = %u, keyframelist.size() = %lu (expect %d each)\n",
            db.size(), (unsigned long)keyframelist.size(), total);
     base_sequence = 0;
+
+    // [方案A] 地图已加载: 地图帧占 sequence 0, 设置 sequence_cnt=1 使在线帧(sequence=1)
+    // 不触发 addKeyFrame 的"新序列重置"(否则会覆盖方案A起始对齐的 w_r_vio/w_t_vio)
+    if (total > 0)
+    {
+        sequence_cnt = 1;
+        if ((int)sequence_loop.size() < sequence_cnt + 1)
+            sequence_loop.resize(sequence_cnt + 1, 0);
+        printf("[MAP_SEQ] 地图加载后 sequence_cnt=%d (地图占seq0, 在线从seq1)\n", sequence_cnt);
+    }
 }
 
 void PoseGraph::publish()

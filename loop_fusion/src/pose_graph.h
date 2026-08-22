@@ -90,6 +90,14 @@ private:
 	int base_sequence;
 	bool use_imu;
 
+	// [方案A] 起始 yaw 对齐 (预建图导航):
+	// 在线 VIO 起始帧时, 用地图起始帧对齐 yaw+平移, 使在线轨迹从一开始就与地图同系,
+	// 避免回环时猛然 shift 造成跳变漂移. 单目+IMU 的 roll/pitch 已由重力对齐, 只需对齐 yaw+平移.
+	bool map_loaded = false;       // 地图已加载
+	bool map_aligned = false;      // 已用地图起始帧对齐在线起始位姿
+	Eigen::Vector3d map_origin_T;  // 地图起始帧位置 (PG_T)
+	Eigen::Matrix3d map_origin_R;  // 地图起始帧姿态 (PG_R)
+
 	BriefDatabase db;
 	BriefVocabulary* voc;
 
