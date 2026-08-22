@@ -1089,15 +1089,22 @@ void PoseGraph::loadPoseGraph()
             {
                 std::getline(brief_file, line);
                 BRIEF::bitset tmp_des(256);
+                if (line.size() < 256)
+                {
+                    printf("warning: brief line too short (%zu) at keyframe %d, fill 0\n", line.size(), f.index);
+                    brief_descriptors.push_back(std::move(tmp_des));
+                }
+                else
                 {
                     unsigned long blk[4] = {0, 0, 0, 0};
                     const char *p = line.c_str();
-                    // 256 bits = 4 * 64; line[0] 是最高位 (MSB)
+                    // 256 bits = 4 * 64; line[0] 是最高位 (bit 255), line[255] 是最低位 (bit 0)
+                    // 因此 bit b 对应 line[255-b]: 块内位号从高到低, 用 63-(b&63)
                     for (int b = 0; b < 256; b++)
-                        if (p[b] == '1') blk[3 - (b >> 6)] |= (1UL << (b & 63));
+                        if (p[b] == '1') blk[3 - (b >> 6)] |= (1UL << (63 - (b & 63)));
                     boost::from_block_range(blk, blk + 4, tmp_des);
+                    brief_descriptors.push_back(std::move(tmp_des));
                 }
-                brief_descriptors.push_back(std::move(tmp_des));
                 cv::KeyPoint tmp_keypoint;
                 cv::KeyPoint tmp_keypoint_norm;
                 double p_x, p_y, p_x_norm, p_y_norm;
