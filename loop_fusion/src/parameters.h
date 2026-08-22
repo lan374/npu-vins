@@ -33,5 +33,6 @@ extern int ROW;
 extern int COL;
 extern std::string VINS_RESULT_PATH;
 extern int DEBUG_IMAGE;
+extern int LOAD_PARALLEL_THREADS;   // 地图加载并行 I/O 线程数上限 (0=用硬件并发数自动)
 
 

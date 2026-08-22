@@ -56,6 +56,7 @@ int VISUALIZATION_SHIFT_Y;
 int ROW;
 int COL;
 int DEBUG_IMAGE;
+int LOAD_PARALLEL_THREADS;   // 地图加载并行 I/O 线程数上限 (0=用硬件并发数自动)
 
 camodocal::CameraPtr m_camera;
 Eigen::Vector3d tic;
@@ -453,6 +454,7 @@ int main(int argc, char **argv)
     fsSettings["pose_graph_save_path"] >> POSE_GRAPH_SAVE_PATH;
     fsSettings["output_path"] >> VINS_RESULT_PATH;
     fsSettings["save_image"] >> DEBUG_IMAGE;
+    LOAD_PARALLEL_THREADS = fsSettings["load_parallel_threads"];   // 地图加载并行线程数上限 (0=自动), 默认 0
 
     LOAD_PREVIOUS_POSE_GRAPH = fsSettings["load_previous_pose_graph"];
     VINS_RESULT_PATH = VINS_RESULT_PATH + "/vio_loop.csv";
