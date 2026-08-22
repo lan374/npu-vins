@@ -72,11 +72,12 @@ void PoseGraph::addKeyFrame(KeyFrame* cur_kf, bool flag_detect_loop)
     Vector3d vio_P_cur;
     Matrix3d vio_R_cur;
 
-    // [方案A] 起始 yaw 对齐: 在线第一个关键帧时, 用地图起始帧对齐 yaw+平移
+    // [方案A] 起始 yaw 对齐 (已实验验证无效, 暂禁用): 在线第一个关键帧时, 用地图起始帧对齐 yaw+平移
     // 使在线轨迹从一开始就与地图同系, 避免回环猛然 shift 造成跳变漂移.
     // 前提: 导航起点对应地图起点 (真实任务由起始点 GPS/手动指定保证).
     // 仅对在线帧 (flag_detect_loop=true) 且地图已加载且未对齐时执行一次.
-    if (map_loaded && !map_aligned && flag_detect_loop)
+    // 2026-08-22: 实验证实无效 (中段 yaw 漂移无法靠起始对齐消除), 禁用回原始逻辑.
+    if (false && map_loaded && !map_aligned && flag_detect_loop)
     {
         cur_kf->getVioPose(vio_P_cur, vio_R_cur);   // 当前在线 VIO 起始位姿 (未转换)
         // 单目+IMU: roll/pitch 已由重力对齐, 只需对齐 yaw+平移
