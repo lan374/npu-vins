@@ -470,7 +470,7 @@ int main(int argc, char **argv)
     fsSettings["pose_graph_save_path"] >> POSE_GRAPH_SAVE_PATH;
     fsSettings["output_path"] >> VINS_RESULT_PATH;
     fsSettings["save_image"] >> DEBUG_IMAGE;
-    LOAD_PARALLEL_THREADS = fsSettings["load_parallel_threads"];   // 地图加载并行线程数上限 (0=自动), 默认 0
+    LOAD_PARALLEL_THREADS = fsSettings["load_parallel_threads"];   // 地图加载并行线程数上限 (0/未设=默认4), 并行>8时可能锁竞争卡死
 
     LOAD_PREVIOUS_POSE_GRAPH = fsSettings["load_previous_pose_graph"];
     VINS_RESULT_PATH = VINS_RESULT_PATH + "/vio_loop.csv";

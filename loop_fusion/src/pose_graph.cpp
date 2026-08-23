@@ -1063,10 +1063,12 @@ void PoseGraph::loadPoseGraph()
     load_bowvecs.resize(total);
     // 线程数: transform (词袋转换) 是 compute-bound 且已用 block 距离优化加速,
     // 提高并发线程数显著降低其墙钟时间; I/O (内存带宽受限) 也能随线程数受益.
-    // 线程数由 config 的 load_parallel_threads 控制 (0=自动用硬件并发数), 上限 20,
-    // 给节点其它线程 (main/process/optimize/ros) 留余量, 避免过度抢占.
-    unsigned int n_threads = (LOAD_PARALLEL_THREADS > 0) ? (unsigned int)LOAD_PARALLEL_THREADS : std::thread::hardware_concurrency();
-    if (n_threads == 0) n_threads = 4;
+    // 线程数由 config 的 load_parallel_threads 控制 (0/未设=默认1).
+    // 重要: 多线程 io_worker 实测卡死 (≥2 线程时部分 worker 挂起在 futex,
+    // 疑似 DBoW transform 或 glibc malloc 的多线程竞争), 单线程加载 848 帧 1.4s 正常.
+    // 因此默认 1 线程(可靠优先); 如需提速可手动调 load_parallel_threads, 但需自行验证稳定性.
+    unsigned int n_threads = (LOAD_PARALLEL_THREADS > 0) ? (unsigned int)LOAD_PARALLEL_THREADS : 1;
+    if (n_threads == 0) n_threads = 1;
     if (n_threads > (unsigned int)total) n_threads = (unsigned int)total;
     if (n_threads > 20) n_threads = 20;
 
