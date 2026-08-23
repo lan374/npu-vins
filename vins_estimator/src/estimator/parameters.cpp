@@ -262,6 +262,15 @@ void readParameters(std::string config_file)
     MIN_PARALLAX = MIN_PARALLAX / FOCAL_LENGTH;
 
     fsSettings["output_path"] >> OUTPUT_FOLDER;
+    // [建图/导航模式] 与 loop_fusion 的 mode 参数保持一致 (build=建图, nav=导航)。
+    // nav 模式下 VIO 输出路径加 _nav 后缀, 避免覆盖建图趟的 vio.csv 评测结果。
+    if (!fsSettings["mode"].empty())
+    {
+        std::string mode;
+        fsSettings["mode"] >> mode;
+        if (mode == "nav" || mode == "navigation")
+            OUTPUT_FOLDER = OUTPUT_FOLDER + "_nav";
+    }
     VINS_RESULT_PATH = OUTPUT_FOLDER + "/vio.csv";
     std::cout << "result path " << VINS_RESULT_PATH << std::endl;
     std::ofstream fout(VINS_RESULT_PATH, std::ios::out);
