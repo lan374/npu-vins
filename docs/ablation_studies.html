@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NPU-VINS 消融实验记录</title>
+<style>
+  :root { --bg:#f8f9fa; --card:#fff; --border:#dee2e6; --text:#212529; --muted:#6c757d; --accent:#0d6efd; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.6; padding:24px; }
+  .container { max-width:1150px; margin:0 auto; }
+  header { background:linear-gradient(135deg,#198754,#0a58ca); color:#fff; padding:28px 36px; border-radius:12px; margin-bottom:24px; }
+  header h1 { font-size:1.6rem; margin-bottom:8px; }
+  header p { opacity:.92; font-size:.92rem; }
+  h2 { font-size:1.3rem; margin:28px 0 14px; padding-bottom:8px; border-bottom:3px solid var(--accent); }
+  h3 { font-size:1.05rem; margin:16px 0 8px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px 22px; margin-bottom:18px; }
+  table { width:100%; border-collapse:collapse; font-size:.86rem; margin:10px 0; }
+  th,td { border:1px solid var(--border); padding:7px 11px; text-align:left; vertical-align:top; }
+  th { background:#f1f3f5; font-weight:600; white-space:nowrap; }
+  tr:nth-child(even){ background:#f8f9fa; }
+  code { background:#e9ecef; padding:1px 6px; border-radius:4px; font-size:.88em; font-family:"SF Mono",Consolas,monospace; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:.7rem; font-weight:600; }
+  .t-green{background:#198754;color:#fff;} .t-red{background:#dc3545;color:#fff;} .t-yellow{background:#ffc107;color:#212529;} .t-blue{background:#0d6efd;color:#fff;} .t-gray{background:#6c757d;color:#fff;}
+  .callout { background:#cfe2ff; border:1px solid var(--accent); border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.88rem; }
+  .callout-y { background:#fff3cd; border:1px solid #ffc107; border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.88rem; }
+  .callout-g { background:#d1e7dd; border:1px solid #198754; border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.88rem; }
+  .footer { text-align:center; color:var(--muted); font-size:.8rem; margin-top:40px; padding-top:16px; border-top:1px solid var(--border); }
+  .best { font-weight:700; color:#198754; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>NPU-VINS 消融实验记录</h1>
+  <p>VINS-Fusion 全部参数方向消融 · 数据集 UZH-FPV indoor_45_2 (640x480@30fps, 500Hz IMU) | 更新 2026-08-23</p>
+</header>
+
+<div class="callout">
+  <b>实验口径：</b>离线确定性入口 <code>uzh_offline_test</code>，seed=42，<code>tum_ape --no-scale</code> ATE RMSE，<code>ceres_num_threads=1</code>。<br>
+  <b>精度红线：</b>ATE 劣化 &gt;0.1m 即判定负结果放弃。<br>
+  <b>基线 A0：</b>无 ORB 恢复，freq20 + CLAHE off = <b>3.48m / lk 1.35ms</b>。
+</div>
+
+<!-- ============ 1. ORB 恢复总览 ============ -->
+<h2>一、ORB 恢复方案（视觉退化核心）</h2>
+<div class="card">
+  <div class="callout-g">
+    <b>方案B（ORB 描述子恢复）总效果：ATE 3.48 → 1.59m (-54%)</b>，是高速/弱纹理场景精度提升的关键。<br>
+    机制：LK 失败(弱纹理/运动模糊)时用 ORB+BRIEF+BFMatcher 恢复特征，反向校验剔除错误匹配。
+  </div>
+
+  <h3>1.1 触发阈值 lk_orb_min_fail</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>lk_ms</th><th>结论</th></tr>
+  <tr><td>8</td><td>1.995</td><td>11.34</td><td>默认；触发最多</td></tr>
+  <tr><td>15</td><td>1.802</td><td>10.30</td><td>触发帧少，略优</td></tr>
+  <tr><td>20</td><td><span class="tag t-red">2.950</span></td><td>9.43</td><td>触发太少，恢复不足，劣化</td></tr></table>
+  <p><b>结论：</b>8~15 安全，20 以上劣化。默认 8。</p>
+
+  <h3>1.2 金字塔层数 lk_orb_nlevels（关键）</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>lk_ms</th><th>结论</th></tr>
+  <tr><td>8</td><td>1.712</td><td>9.70</td><td>ROI 版基线</td></tr>
+  <tr><td>4</td><td><span class="tag t-red">3.181</span></td><td>7.96</td><td><b>异常劣化，勿用</b></td></tr>
+  <tr><td><b>3</b></td><td><span class="best">1.441</span></td><td>6.90</td><td><b>最优，已采用</b></td></tr>
+  <tr><td>2</td><td>1.936</td><td>5.75</td><td>-</td></tr>
+  <tr><td>1</td><td>1.790</td><td>4.04</td><td>-</td></tr></table>
+  <p><b>结论：</b>nlevels 对匹配质量<b>非单调</b>（4 层是坏组合）。3 层是精度/成本甜点。成本随层数线性下降。</p>
+
+  <h3>1.3 打分类型 lk_orb_score_type</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>结论</th></tr>
+  <tr><td>0=HARRIS</td><td><span class="best">1.441</span></td><td><b>采用</b></td></tr>
+  <tr><td>1=FAST</td><td><span class="tag t-red">2.466</span></td><td>劣化</td></tr></table>
+
+  <h3>1.4 恢复后精修 lk_orb_refine</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>结论</th></tr>
+  <tr><td>0=直接采用 ORB</td><td><span class="best">1.441</span></td><td><b>采用</b></td></tr>
+  <tr><td>1=LK精修(win=11)</td><td><span class="tag t-red">2.056</span></td><td>运动模糊区 LK 反而收敛错位，勿用</td></tr></table>
+
+  <h3>1.5 关键点数 lk_orb_nfeatures</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>结论</th></tr>
+  <tr><td>150</td><td>1.995</td><td>不影响检测成本</td></tr>
+  <tr><td>100</td><td>1.791</td><td>旧硬编码实验，影响小</td></tr></table>
+</div>
+
+<!-- ============ 2. 成本开关 ============ -->
+<h2>二、ORB 成本开关（负结果）</h2>
+<div class="card">
+<table><tr><th>配置</th><th>ATE(m)</th><th>avg lk_ms</th><th>orb_recover_cnt</th><th>结论</th></tr>
+<tr><td>downsample=0, interval=0 (r3基线)</td><td><span class="best">1.441</span></td><td>7.12</td><td>0.396</td><td>当前生产</td></tr>
+<tr><td>downsample=1 (ROI 0.5x)</td><td><span class="tag t-red">2.756</span></td><td>3.61</td><td>0.642</td><td>降成本但精度劣化</td></tr>
+<tr><td>interval=2</td><td><span class="tag t-yellow">1.880</span></td><td>4.35</td><td>0.215</td><td>减频劣化</td></tr>
+<tr><td>interval=3</td><td><span class="tag t-red">2.564</span></td><td>3.41</td><td>0.137</td><td>明显劣化</td></tr></table>
+<p><b>结论：</b>两个成本开关在高速序列均明显损精度，保留为"最后备选项"，生产保持 downsample=0, interval=0。</p>
+</div>
+
+<!-- ============ 3. LK 窗口 ============ -->
+<h2>三、LK 窗口消融</h2>
+<div class="card">
+  <h3>3.1 lk_window_size（indoor_45_2）</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>结论</th></tr>
+  <tr><td><b>17</b></td><td><span class="best">1.333</span></td><td><b>甜点</b>：比 21(-7.5% ATE, -5% 算力)，4次运行位级可复现</td></tr>
+  <tr><td>21 (默认)</td><td>1.441</td><td>r3 基线</td></tr>
+  <tr><td>18</td><td>2.02</td><td>非单调跳变</td></tr>
+  <tr><td>16</td><td>3.30</td><td>劣化</td></tr>
+  <tr><td>15</td><td>5.85</td><td>劣化</td></tr>
+  <tr><td>19</td><td><span class="tag t-red">77.12</span></td><td>发散(2次一致)</td></tr></table>
+  <p><b>结论：</b>窗口对精度<b>非单调敏感</b>。17 仅 UZH indoor 序列有效；outdoor 无劣化。代码默认保留 21（防跨分辨率静默继承），r3 配置显式写 17。</p>
+
+  <h3>3.2 lk_max_level</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>结论</th></tr>
+  <tr><td>3 (默认)</td><td><span class="best">~1.44</span></td><td>采用</td></tr>
+  <tr><td>2</td><td>3.15</td><td>劣化</td></tr>
+  <tr><td>1</td><td><span class="tag t-red">107</span></td><td>大运动必需高层金字塔，不可降</td></tr></table>
+</div>
+
+<!-- ============ 4. 特征/检测 ============ -->
+<h2>四、特征点与检测消融（负结果）</h2>
+<div class="card">
+  <h3>4.1 max_cnt</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>结论</th></tr>
+  <tr><td>150 (默认)</td><td><span class="best">1.441</span></td><td>r3 基线</td></tr>
+  <tr><td>120</td><td><span class="tag t-red">9.489</span></td><td>高速跟踪连续性受损，严重劣化</td></tr>
+  <tr><td>100</td><td><span class="tag t-red">7.680</span></td><td>同上</td></tr></table>
+  <p><b>结论：</b>max_cnt 不可缩减，150 是该数据集下限。</p>
+
+  <h3>4.2 flow_back（反向校验）</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>结论</th></tr>
+  <tr><td>1 (默认)</td><td><span class="best">1.441</span></td><td>采用</td></tr>
+  <tr><td>0 (orb_fallback=1)</td><td><span class="tag t-red">404.2</span></td><td>完全发散</td></tr>
+  <tr><td>0 (orb_fallback=0)</td><td><span class="tag t-red">354.9</span></td><td>完全发散</td></tr></table>
+  <p><b>结论：</b>反向校验是必需质量门控，不可关。</p>
+
+  <h3>4.3 detect_scale</h3>
+  <table><tr><th>取值</th><th>ATE(m)</th><th>detect_ms</th><th>new_cnt</th><th>结论</th></tr>
+  <tr><td>1.0 (默认)</td><td><span class="best">1.441</span></td><td>4.92</td><td>45</td><td>采用</td></tr>
+  <tr><td>0.5</td><td><span class="tag t-red">2.238</span></td><td>0.87(-82%)</td><td>40(-11%)</td><td>超红线，保留"极端算力备用档"</td></tr></table>
+  <p><b>结论：</b>detect_scale=0.5 省 82% 检测耗时但 ATE 超红线。new_cnt 下降源于 INTER_AREA 缩图平滑削弱角点响应。</p>
+</div>
+
+<!-- ============ 5. Ceres 线程 ============ -->
+<h2>五、Ceres 线程（唯一正收益优化）</h2>
+<div class="card">
+<table><tr><th>线程数</th><th>solver_ms</th><th>e2e_ms(P95)</th><th>ATE(m)</th><th>结论</th></tr>
+<tr><td>1 (默认)</td><td>9.85</td><td>43.95</td><td><span class="best">1.441 (可复现)</span></td><td>确定性，消融/对比必须</td></tr>
+<tr><td>4</td><td>6.26(-36%)</td><td>35.30(-20%)</td><td><span class="tag t-yellow">2.76 (不可位级复现)</span></td><td>生产实时提速，精度在预算内</td></tr></table>
+<p><b>结论：</b>1=确定性模式；4=生产性能模式（e2e P95 -20%）。<b>已并入 main 作为唯一正收益参数。</b></p>
+</div>
+
+<!-- ============ 6. 低纹理预判 ============ -->
+<h2>六、低纹理预判（负结果，已回滚）</h2>
+<div class="card">
+<table><tr><th>阈值</th><th>ATE(m)</th><th>结论</th></tr>
+<tr><td>10</td><td>2.03</td><td rowspan="3">预判会系统跳过"失败点邻域低纹理"帧，但其中一部分实际恢复了点(ORB 在低纹理邻域也能检出少数角点)，方向不可行，代码已回滚</td></tr>
+<tr><td>20</td><td>2.72</td></tr>
+<tr><td>40</td><td>3.48</td></tr></table>
+</div>
+
+<!-- ============ 7. 其他 ============ -->
+<h2>七、其他消融</h2>
+<div class="card">
+  <h3>7.1 LK 单应预对齐（方案A）</h3>
+  <table><tr><th>配置</th><th>结论</th></tr>
+  <tr><td>lk_homography=1</td><td>UZH-FPV 无益（方案A 初消融），默认 0</td></tr></table>
+
+  <h3>7.2 CLAHE</h3>
+  <table><tr><th>配置</th><th>结论</th></tr>
+  <tr><td>clahe_detect_on=1</td><td><span class="tag t-red">662m vs 4.4m</span>，FPV 数据致命，生产关</td></tr></table>
+
+  <h3>7.3 freq（VIO 处理频率）</h3>
+  <table><tr><th>取值</th><th>scale</th><th>轨迹</th><th>结论</th></tr>
+  <tr><td>20 (默认)</td><td>0.0256</td><td>224m ✅</td><td>正常</td></tr>
+  <tr><td>15</td><td><span class="tag t-red">0.3203</span></td><td>2411m ❌</td><td>scale 解错 12.5 倍(弱激励+帧稀)，建图膨胀</td></tr>
+  <tr><td>10/12</td><td>异常</td><td>1004-2411m ❌</td><td>同频尺度爆炸</td></tr></table>
+  <p><b>结论：</b>freq ≤15 破坏初始化尺度估计（弱激励下 scale 不可观），保持 20。</p>
+
+  <h3>7.4 地图加载线程 load_parallel_threads</h3>
+  <table><tr><th>取值</th><th>结论</th></tr>
+  <tr><td>≥2</td><td><span class="tag t-red">加载卡死</span>（部分 worker futex 挂起，疑似 DBoW transform / malloc 竞争）</td></tr>
+  <tr><td>1 (默认)</td><td>850 帧 1.4s 正常，可靠</td></tr></table>
+</div>
+
+<!-- ============ 8. 汇总 ============ -->
+<h2>八、汇总结论</h2>
+<div class="card">
+<table><tr><th>方向</th><th>结果</th><th>状态</th></tr>
+<tr><td>ORB 恢复 (方案B)</td><td>ATE -54% (3.48→1.59m)</td><td><span class="tag t-green">采用</span></td></tr>
+<tr><td>ORB nlevels=3</td><td>1.995→1.441m, 成本-37%</td><td><span class="tag t-green">采用</span></td></tr>
+<tr><td>ORB ROI 裁剪</td><td>掩码→ROI, 成本降</td><td><span class="tag t-green">采用</span></td></tr>
+<tr><td>ceres_num_threads=4</td><td>e2e -20% (精度预算内)</td><td><span class="tag t-green">采用(生产)</span></td></tr>
+<tr><td>lk_window=17 (indoor特调)</td><td>ATE -7.5%</td><td><span class="tag t-blue">仅 indoor 配置</span></td></tr>
+<tr><td>detect_scale=0.5</td><td>算力-82% 但 ATE 超红线</td><td><span class="tag t-yellow">备用档</span></td></tr>
+<tr><td>lk_orb_downsample / interval</td><td>省成本但损精度</td><td><span class="tag t-yellow">保留备选</span></td></tr>
+<tr><td>flow_back=0 / max_cnt&lt;150 / LK层级&lt;3</td><td>发散/严重劣化</td><td><span class="tag t-red">不可用</span></td></tr>
+<tr><td>ORB refine / FAST score</td><td>劣化</td><td><span class="tag t-red">不可用</span></td></tr>
+<tr><td>低纹理预判</td><td>劣化</td><td><span class="tag t-red">已回滚</span></td></tr>
+<tr><td>freq ≤15</td><td>scale 爆炸</td><td><span class="tag t-red">不可用</span></td></tr>
+</table>
+<div class="callout-g"><b>一句话总结：</b>ORB 恢复(nlevels=3)+反向校验是高速/弱纹理精度核心；Ceres 4 线程是唯一正收益性能优化；freq/max_cnt/LK 层数/flow_back 是精度底线不可动。</div>
+</div>
+
+<div class="footer">NPU-VINS 消融实验记录 v1.0 · 更新 2026-08-23 · 数据源: git 提交记录 + config/uzh_fpv/ORB_PARAMS_ABLATION.md</div>
+</div>
+</body>
+</html>

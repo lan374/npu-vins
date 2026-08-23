@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NPU-VINS 参数表 — 队友改动参考</title>
+<style>
+  :root { --bg:#f8f9fa; --card:#fff; --border:#dee2e6; --text:#212529; --muted:#6c757d; --accent:#0d6efd; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.6; padding:24px; }
+  .container { max-width:1150px; margin:0 auto; }
+  header { background:linear-gradient(135deg,#0d6efd,#0a58ca); color:#fff; padding:28px 36px; border-radius:12px; margin-bottom:24px; }
+  header h1 { font-size:1.6rem; margin-bottom:8px; }
+  header p { opacity:.92; font-size:.92rem; }
+  h2 { font-size:1.3rem; margin:28px 0 14px; padding-bottom:8px; border-bottom:3px solid var(--accent); }
+  h3 { font-size:1.05rem; margin:16px 0 8px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px 22px; margin-bottom:18px; }
+  table { width:100%; border-collapse:collapse; font-size:.86rem; margin:10px 0; }
+  th,td { border:1px solid var(--border); padding:7px 11px; text-align:left; vertical-align:top; }
+  th { background:#f1f3f5; font-weight:600; white-space:nowrap; }
+  tr:nth-child(even){ background:#f8f9fa; }
+  code { background:#e9ecef; padding:1px 6px; border-radius:4px; font-size:.88em; font-family:"SF Mono",Consolas,monospace; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:.7rem; font-weight:600; }
+  .t-red{background:#dc3545;color:#fff;} .t-green{background:#198754;color:#fff;} .t-yellow{background:#ffc107;color:#212529;} .t-blue{background:#0d6efd;color:#fff;} .t-gray{background:#6c757d;color:#fff;}
+  .callout { background:#cfe2ff; border:1px solid var(--accent); border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.88rem; }
+  .callout-y { background:#fff3cd; border:1px solid #ffc107; border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.88rem; }
+  pre { background:#212529; color:#e9ecef; padding:14px 18px; border-radius:8px; overflow-x:auto; font-size:.8rem; line-height:1.5; margin:10px 0; }
+  .footer { text-align:center; color:var(--muted); font-size:.8rem; margin-top:40px; padding-top:16px; border-top:1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>NPU-VINS 参数表（队友改动参考）</h1>
+  <p>VINS-Fusion · 所有可调参数、默认值、作用、试过取值与结论 | 更新 2026-08-23</p>
+</header>
+
+<div class="callout">
+  <b>改参原则：</b>① 优先改 <code>config/&lt;设备&gt;/&lt;场景&gt;.yaml</code>，不要改源码默认值；② 消融实验用 <code>ceres_num_threads: 1</code> 保证确定性可比；③ 生产实时可用 <code>ceres_num_threads: 4</code>。
+</div>
+
+<!-- ============ A. 核心/模式 ============ -->
+<h2>A. 核心与模式</h2>
+<div class="card">
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+<tr><td><code>mode</code></td><td>build</td><td>建图/导航切换：build=建图，nav=加载地图导航（loop_fusion 读，vins 据此改输出路径加 _nav）</td><td>新增；替代旧 <code>load_previous_pose_graph</code></td></tr>
+<tr><td><code>load_previous_pose_graph</code></td><td>0</td><td>0=建图，1=导航（兼容旧配置，mode 优先）</td><td>保留兼容</td></tr>
+<tr><td><code>multiple_thread</code></td><td>1</td><td>1=多线程(实时)；0=单线程(离线)</td><td>多线程下必须配确定性修复</td></tr>
+<tr><td><code>freq</code></td><td>20</td><td>VIO 处理频率(Hz)，0=每帧全处理</td><td><b>降到 ≤15 会 scale 爆炸(0.32 vs 0.026)</b>，保持 20</td></tr>
+<tr><td><code>imu</code></td><td>1</td><td>是否使用 IMU</td><td>-</td></tr>
+<tr><td><code>num_of_cam</code></td><td>1</td><td>相机数</td><td>-</td></tr>
+<tr><td><code>init_strict_excitation</code></td><td>0</td><td>1=弱激励时拒绝初始化(等更多运动)；0=仅警告</td><td>新增(方案C)；全程弱激励数据会永不初始化，慎用</td></tr>
+</table>
+</div>
+
+<!-- ============ B. 特征跟踪 ============ -->
+<h2>B. 特征跟踪（tracker）</h2>
+<div class="card">
+<h3>B.1 基本</h3>
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+<tr><td><code>max_cnt</code></td><td>150</td><td>每帧最大特征点数</td><td><b>不可缩减</b>：120→9.49m ATE, 100→7.68m（高速跟踪连续性受损），150 是下限</td></tr>
+<tr><td><code>min_dist</code></td><td>30</td><td>新特征最小间距</td><td>-</td></tr>
+<tr><td><code>track_scale</code></td><td>1.0</td><td>工作分辨率缩放（&lt;1 提速）</td><td>高速场景可降，但损精度</td></tr>
+<tr><td><code>flow_back</code></td><td>1</td><td>反向 LK 校验（质量门控）</td><td><b>不可关</b>：0→404m ATE 完全发散（高速下正向 LK 大量错误匹配）</td></tr>
+<tr><td><code>clahe_track_on</code></td><td>0</td><td>1=跟踪图 CLAHE 增强</td><td>UZH-FPV 上 CLAHE 致命(662m vs 4.4m)，保持 0</td></tr>
+<tr><td><code>clahe_detect_on</code></td><td>0</td><td>1=检测图 CLAHE（高速/低对比度推荐 1）</td><td>低对比度场景可开</td></tr>
+</table>
+</div>
+<div class="card">
+<h3>B.2 LK 光流</h3>
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+<tr><td><code>lk_window_size</code></td><td>21</td><td>LK 搜索窗口边长</td><td><b>17 是 indoor 甜点</b>：ATE 1.44→1.33(-7.5%) 算力-5%；但窗口非单调(18→2.02,15→5.85,19→77m)，17 仅该序列有效；代码默认保留 21 防跨分辨率误继承</td></tr>
+<tr><td><code>lk_max_level</code></td><td>3</td><td>LK 金字塔层数</td><td><b>不可降</b>：2→3.15m, 1→107m（大运动必需高层金字塔）</td></tr>
+<tr><td><code>lk_min_success</code></td><td>10</td><td>LK 最低成功点，触发 ORB 恢复</td><td>与 orb_fallback 配合</td></tr>
+<tr><td><code>lk_homography</code></td><td>0</td><td>1=帧间单应预对齐（方案A，作 LK 初值）</td><td>UZH-FPV 无益（方案A 已弃用），默认 0</td></tr>
+<tr><td><code>lk_homography_sub</code></td><td>40</td><td>单应粗 LK 子采样点数</td><td>仅 lk_homography=1 用</td></tr>
+<tr><td><code>lk_homography_th</code></td><td>3.0</td><td>单应 RANSAC 内点阈值</td><td>同上</td></tr>
+<tr><td><code>lk_homography_min_inl</code></td><td>-</td><td>单应最小内点率，低于回退原猜测</td><td>同上</td></tr>
+</table>
+</div>
+<div class="card">
+<h3>B.3 检测</h3>
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+<tr><td><code>detect_scale</code></td><td>1.0</td><td>特征检测降采样(0.5=半分辨率,耗时1/4)</td><td><b>负结果</b>：0.5→detect_ms 4.9→0.87ms(-82%) 但 ATE 1.44→2.24m 超红线；保留作"极端算力备用档"</td></tr>
+</table>
+</div>
+
+<!-- ============ C. ORB 恢复 ============ -->
+<h2>C. ORB 描述子恢复（视觉退化核心，方案B）</h2>
+<div class="card">
+<div class="callout-y"><b>作用：</b>LK 失败(弱纹理/运动模糊)时用 ORB+BRIEF 匹配恢复特征，是高速/退化场景的精度核心。总效果：ATE 3.48→1.59m (-54%)。</div>
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+<tr><td><code>lk_orb_fallback</code></td><td>1</td><td>1=启用 ORB 恢复；0=关闭(冷启动重跑)</td><td>关闭则高速序列发散，保持 1</td></tr>
+<tr><td><code>lk_orb_min_fail</code></td><td>8</td><td>失败点≥此值才跑 ORB</td><td>8→1.995m, 15→1.802m, <b>20→2.950m 劣化</b>；8~15 安全，默认 8</td></tr>
+<tr><td><code>lk_orb_nfeatures</code></td><td>150</td><td>ORB 每图关键点数</td><td>150→1.995m, 100→1.791m；不影响检测成本，影响小</td></tr>
+<tr><td><code>lk_orb_nlevels</code></td><td><b>3</b></td><td>ORB 金字塔层数</td><td><b>关键消融</b>：8→1.712m, <b>4→3.181m 异常劣化</b>, <b>3→1.441m 最优</b>, 2→1.936m, 1→1.790m；成本随层数降(9.7→4.0ms)。4 层是坏组合勿用</td></tr>
+<tr><td><code>lk_orb_scale_factor</code></td><td>1.2</td><td>ORB 金字塔缩放因子</td><td>未单独消融</td></tr>
+<tr><td><code>lk_orb_fast_threshold</code></td><td>20</td><td>FAST 角点响应阈值</td><td>未单独消融</td></tr>
+<tr><td><code>lk_orb_roi_margin</code></td><td>48</td><td>ROI 裁剪外扩边距(px)</td><td>ROI 替代全图掩码(成本优化)；未单独消融</td></tr>
+<tr><td><code>lk_orb_score_type</code></td><td>0</td><td>0=HARRIS, 1=FAST</td><td><b>HARRIS 优</b>：r3 1.441m vs FAST 2.466m，保持 0</td></tr>
+<tr><td><code>lk_orb_refine</code></td><td>0</td><td>1=ORB 后小窗 LK 精修</td><td><b>负结果</b>：1→2.056m（运动模糊区 LK 反而收敛错位），保持 0</td></tr>
+<tr><td><code>lk_orb_refine_win</code></td><td>11</td><td>精修 LK 窗口(仅 refine=1 用)</td><td>已弃用</td></tr>
+<tr><td><code>lk_orb_downsample</code></td><td>0</td><td>1=ROI 0.5x 降采样检测</td><td><b>负结果</b>：1→2.756m（坐标映射修正后仍劣化）</td></tr>
+<tr><td><code>lk_orb_interval</code></td><td>0</td><td>ORB 触发最小帧间隔 N</td><td><b>负结果</b>：2→1.880m, 3→2.564m（减频损精度）；0=逐帧可触发</td></tr>
+<tr><td><code>lk_orb_match_radius</code></td><td>8.0</td><td>ORB 恢复搜索半径(px)</td><td>诊断过：66.4% bestnear_fail（ORB 白跑根因）；默认 8</td></tr>
+</table>
+</div>
+
+<!-- ============ D. 估计器/优化 ============ -->
+<h2>D. 估计器与优化</h2>
+<div class="card">
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+<tr><td><code>ceres_num_threads</code></td><td>1</td><td>Ceres 求解线程数</td><td><b>唯一正收益优化</b>：1→确定性(ATE 1.441 可复现)；4→solver -36%, e2e -20%, ATE 2.76(不可位级复现)。消融用1，生产实时用4</td></tr>
+<tr><td><code>max_solver_time</code></td><td>0.04</td><td>Ceres 最大求解时间(s)</td><td>0.1 消融过(lk 优化)，无显著收益</td></tr>
+<tr><td><code>max_num_iterations</code></td><td>8</td><td>Ceres 最大迭代数</td><td>12 消融过，无显著收益</td></tr>
+<tr><td><code>keyframe_parallax</code></td><td>-</td><td>关键帧视差阈值</td><td>20/5 消融过，20 略优(见消融文档)</td></tr>
+<tr><td><code>estimate_extrinsic</code></td><td>1</td><td>是否在线标定相机-IMU 外参</td><td>实机可先标定后设 0</td></tr>
+<tr><td><code>td / estimate_td</code></td><td>-</td><td>相机-IMU 时间偏移</td><td>实机需校准</td></tr>
+<tr><td><code>imu noise: acc_n/acc_w/gyr_n/gyr_w</code></td><td>-</td><td>IMU 噪声密度</td><td>按 IMU 手册/标定填</td></tr>
+<tr><td><code>g_norm</code></td><td>9.8/9.81</td><td>重力模长</td><td>按实际纬度微调</td></tr>
+</table>
+</div>
+
+<!-- ============ E. loop_fusion ============ -->
+<h2>E. loop_fusion（回环/建图导航）</h2>
+<div class="card">
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+<tr><td><code>pose_graph_save_path</code></td><td>-</td><td>地图保存/加载路径</td><td>建图(mode=build)保存，导航(mode=nav)加载</td></tr>
+<tr><td><code>load_parallel_threads</code></td><td>1</td><td>地图加载并行线程数</td><td><b>默认改 1</b>：多线程(≥2)实测卡死(futex)，单线程 850 帧 1.4s 正常</td></tr>
+<tr><td><code>save_image</code></td><td>0</td><td>保存回环可视化图像</td><td>1 用于调试，加载时跳过 image 读取</td></tr>
+<tr><td><code>output_path</code></td><td>-</td><td>vio_loop.csv 输出路径</td><td>导航时自动加 _nav 后缀</td></tr>
+</table>
+</div>
+
+<!-- ============ F. 性能监控 ============ -->
+<h2>F. 性能监控</h2>
+<div class="card">
+<table>
+<tr><th>参数</th><th>默认</th><th>作用</th><th>说明</th></tr>
+<tr><td><code>debug_log</code></td><td>1</td><td>1=写 tracker/estimator/perf CSV</td><td>输出到 output_path/log/&lt;时间戳&gt;/</td></tr>
+<tr><td><code>debug_log_interval</code></td><td>1</td><td>每 N 帧写一行</td><td>1=每帧</td></tr>
+</table>
+</div>
+
+<div class="footer">NPU-VINS 参数表 v1.0 · 更新 2026-08-23 · 源码: vins_estimator/src/estimator/parameters.h/cpp, loop_fusion/</div>
+</div>
+</body>
+</html>

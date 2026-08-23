@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NPU-VINS 下一步工作清单</title>
+<style>
+  :root {
+    --bg: #f8f9fa;
+    --card: #ffffff;
+    --border: #dee2e6;
+    --text: #212529;
+    --muted: #6c757d;
+    --accent: #0d6efd;
+    --red: #dc3545;
+    --yellow: #ffc107;
+    --green: #198754;
+    --blue: #0d6efd;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    padding: 24px;
+  }
+  .container { max-width: 1100px; margin: 0 auto; }
+  header {
+    background: linear-gradient(135deg, #198754, #0a58ca);
+    color: #fff;
+    padding: 28px 36px;
+    border-radius: 12px;
+    margin-bottom: 24px;
+  }
+  header h1 { font-size: 1.6rem; margin-bottom: 8px; }
+  header p { opacity: 0.92; font-size: 0.92rem; }
+  h2 {
+    font-size: 1.3rem;
+    margin: 28px 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 3px solid var(--accent);
+  }
+  h3 { font-size: 1.05rem; margin: 16px 0 8px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 22px;
+    margin-bottom: 18px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 10px 0; }
+  th, td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: #f1f3f5; font-weight: 600; white-space: nowrap; }
+  tr:nth-child(even) { background: #f8f9fa; }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 20px;
+    font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+  }
+  .b-red { background: var(--red); color: #fff; }
+  .b-yellow { background: var(--yellow); color: #212529; }
+  .b-green { background: var(--green); color: #fff; }
+  .b-blue { background: var(--blue); color: #fff; }
+  .b-gray { background: #6c757d; color: #fff; }
+  .b-done { background: #e9ecef; color: #495057; }
+  pre {
+    background: #212529; color: #e9ecef; padding: 14px 18px;
+    border-radius: 8px; overflow-x: auto; font-size: 0.83rem; line-height: 1.5; margin: 10px 0;
+    font-family: "SF Mono", Consolas, monospace;
+  }
+  code { background: #e9ecef; padding: 1px 6px; border-radius: 4px; font-size: 0.85em; }
+  pre code { background: none; padding: 0; }
+  .callout { background: #cfe2ff; border: 1px solid var(--blue); border-radius: 8px; padding: 12px 16px; margin: 12px 0; font-size: 0.9rem; }
+  .callout-yellow { background: #fff3cd; border: 1px solid var(--yellow); border-radius: 8px; padding: 12px 16px; margin: 12px 0; font-size: 0.9rem; }
+  .check { color: var(--green); font-weight: 700; }
+  .todo { color: var(--red); font-weight: 700; }
+  .footer { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); }
+  .status-bar { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; flex: 1; min-width: 150px; text-align: center; }
+  .stat .num { font-size: 1.5rem; font-weight: 700; color: var(--accent); }
+  .stat .lbl { font-size: 0.78rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>NPU-VINS 项目 — 下一步工作清单</h1>
+  <p>GNSS 拒止预建图导航 · Orin Nano Super · VINS-Fusion · ArduPilot · DeepStream-YOLO | 更新 2026-08-23</p>
+</header>
+
+<!-- ============ 状态总览 ============ -->
+<h2>一、当前状态总览</h2>
+<div class="card">
+  <div class="status-bar">
+    <div class="stat"><div class="num">✅</div><div class="lbl">代码已推 GitHub</div></div>
+    <div class="stat"><div class="num">55</div><div class="lbl">main 提交</div></div>
+    <div class="stat"><div class="num">580</div><div class="lbl">远程文件</div></div>
+    <div class="stat"><div class="num">0</div><div class="lbl">本机路径残留</div></div>
+  </div>
+  <table>
+    <tr><th>已完成</th><th>说明</th></tr>
+    <tr><td class="check">✓</td><td>VINS 确定性修复、地图加载优化、回环/导航稳定性</td></tr>
+    <tr><td class="check">✓</td><td>建图/导航 mode 切换 + 初始化诊断(INIT_DIAG) + GPS 锚定 scale(方案A/B/C)</td></tr>
+    <tr><td class="check">✓</td><td>定稿方案文档 <code>docs/prebuilt_nav_final_plan.html</code></td></tr>
+    <tr><td class="check">✓</td><td>GitHub 公开仓库 <code>lan374/npu-vins</code></td></tr>
+  </table>
+</div>
+
+<!-- ============ 优先级最高的两个实测 ============ -->
+<h2>二、🔴 最高优先级：两个决定性实测（先做）</h2>
+<div class="card callout">
+  <b>这两个实测决定整个方案是否可行，其余工作依赖其结果。</b>
+</div>
+
+<div class="card">
+  <h3>实测 1：Orin 上 VINS 负载（20Hz 是否达标）</h3>
+  <table>
+    <tr><th>项</th><th>内容</th></tr>
+    <tr><td>目标</td><td>VINS(640 vs 1080p) 的 e2e 耗时，确认 <b>20Hz(50ms) 达标</b></td></tr>
+    <tr><td>方法</td><td>在 Orin Nano 上跑现有 offline test / rosbag 回放，读 perf.csv 的 e2e_ms</td></tr>
+    <tr><td>注意</td><td>桌面 21ms(24核x86) ≠ Orin(6核ARM) ~40ms，必须实测</td></tr>
+    <tr><td>产出</td><td>确定 VINS 用 640 还是 1080p（决定 DeepStream 分发分支的降采样参数）</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>实测 2：DeepStream-YOLO @1080p 帧率</h3>
+  <table>
+    <tr><th>项</th><th>内容</th></tr>
+    <tr><td>目标</td><td>1080p 原分辨率推理是否达到 <b>30fps</b></td></tr>
+    <tr><td>方法</td><td>Orin 上跑你的 DeepStream-YOLO pipeline，测吞吐</td></tr>
+    <tr><td>兜底</td><td>达不到则 TensorRT INT8 量化 / 降采样推理</td></tr>
+    <tr><td>产出</td><td>确定 YOLO 推理分辨率/量化策略</td></tr>
+  </table>
+</div>
+
+<!-- ============ 主线工作 ============ -->
+<h2>三、主线开发（按顺序）</h2>
+
+<div class="card">
+  <h3>3.1 飞控桥节点 <code>vision_odom_bridge</code> <span class="badge b-blue">新增开发</span></h3>
+  <table>
+    <tr><th>项</th><th>内容</th></tr>
+    <tr><td>功能</td><td>订阅 <code>/loop_fusion/odometry_rect</code> → ENU→NED + 建图原点偏移 → 打包 <code>VISUAL_ODOMETRY</code> → 串口直发 ArduPilot</td></tr>
+    <tr><td>依赖</td><td>MAVLink C++ 库、boost::asio、Eigen、ROS（不用 mavros）</td></tr>
+    <tr><td>参数</td><td>串口 /dev/ttyTHS1 @921600、NED 原点、位置/偏航协方差</td></tr>
+    <tr><td>验证</td><td>用 ArduPilot SITL 模拟器验证 VISUAL_ODOMETRY 融合</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>3.2 建图固定 NED 原点 <span class="badge b-blue">新增开发</span></h3>
+  <table>
+    <tr><th>项</th><th>内容</th></tr>
+    <tr><td>功能</td><td>建图时记录跑道起点 VIO 坐标 + 该点经纬度，存地图；导航/飞控/YOLO 统一对齐</td></tr>
+    <tr><td>接口</td><td>地图文件新增原点字段；飞控桥/YOLO 读取该原点</td></tr>
+    <tr><td>影响</td><td>飞控 EKF3 融合稳定 + YOLO 经纬度正确</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>3.3 DeepStream 相机分发 <span class="badge b-blue">接入现有</span></h3>
+  <table>
+    <tr><th>项</th><th>内容</th></tr>
+    <tr><td>功能</td><td>DeepStream pipeline 加输出分支，把帧发 <code>sensor_msgs/Image</code> 给 VINS（原始帧/降采样）</td></tr>
+    <tr><td>约束</td><td>VINS 必须拿原始帧(不破坏几何)；USB 相机单消费者(DeepStream 独占)</td></tr>
+    <tr><td>待实测</td><td>取决于实测1的 VINS 分辨率结论</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>3.4 YOLO 经纬度对接 <span class="badge b-gray">已有, 需接数据</span></h3>
+  <table>
+    <tr><th>项</th><th>内容</th></tr>
+    <tr><td>功能</td><td>YOLO 流程(已开发) 接入相机位姿 <code>/vins_estimator/camera_pose</code> + 建图 NED 原点/经纬度偏移</td></tr>
+    <tr><td>说明</td><td>深度获取/经纬度算法已在你的流程中，只需喂这两个数据</td></tr>
+  </table>
+</div>
+
+<!-- ============ 系统集成与安全 ============ -->
+<h2>四、系统集成与安全</h2>
+
+<div class="card">
+  <h3>4.1 实机标定 <span class="badge b-red">必须</span></h3>
+  <table>
+    <tr><td>相机内参</td><td>实机 USB 相机重标(畸变)，现有 UZH 标定仅测试用</td></tr>
+    <tr><td>相机-IMU 外参</td><td>Kalibr 或实机校准</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>4.2 传感器时间同步 <span class="badge b-red">必须</span></h3>
+  <table>
+    <tr><td>相机/IMU/GPS</td><td>时间戳对齐(软同步或硬件 PPS/trigger)，否则 VIO 精度骤降</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>4.3 失效/降级策略 <span class="badge b-red">必须</span></h3>
+  <table>
+    <tr><td>VIO 发散/相机/IMU 掉线</td><td>飞控桥保持最后位姿? 切换飞控内置传感器? 需定义安全行为</td></tr>
+    <tr><td>GNSS 拒止→vision</td><td>飞控 EKF3 自动从 GPS 切到视觉融合(EK3_SRC1_* 配置)</td></tr>
+    <tr><td>EKF3 参数</td><td>EK3_SRC1_POSXY/VELXY/POSZ/YAW=vision, EKF3_vision_delay 校准</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>4.4 增强项 <span class="badge b-gray">可选</span></h3>
+  <table>
+    <tr><td>高度/到地距离</td><td>30m 高空 VIO z 漂移，加气压计/激光测距</td></tr>
+    <tr><td>双链路冗余 / 日志黑匣子</td><td>可靠性</td></tr>
+    <tr><td>手动接管</td><td>视觉失效回飞控内置传感器</td></tr>
+  </table>
+</div>
+
+<!-- ============ 收尾事项 ============ -->
+<h2>五、收尾事项</h2>
+<div class="card">
+  <table>
+    <tr><th>项</th><th>内容</th><th>优先级</th></tr>
+    <tr><td>Git LFS</td><td><code>brief_k10L6.bin</code>(57MB) 超 50MB 推荐值；当前能推，仓库变大后可考虑 LFS</td><td><span class="badge b-gray">低</span></td></tr>
+    <tr><td>README 完善</td><td>保留现有，可后续补充场景/使用说明</td><td><span class="badge b-gray">低</span></td></tr>
+    <tr><td>其他分支</td><td>nav-determinism / optim-gravity 等 7 个分支未推送，可按需推</td><td><span class="badge b-gray">按需</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ 推荐实施顺序 ============ -->
+<h2>六、推荐实施顺序（时间线）</h2>
+<div class="card">
+  <table>
+    <tr><th>阶段</th><th>内容</th><th>验证目标</th><th>前置</th></tr>
+    <tr><td><b>阶段0</b></td><td>两个决定性实测(Orin VINS负载 + YOLO@1080p)</td><td>20Hz + 30fps 达标</td><td>-</td></tr>
+    <tr><td><b>阶段1</b></td><td>飞控桥节点 + ArduPilot SITL 验证</td><td>VISUAL_ODOMETRY 融合稳定</td><td>阶段0</td></tr>
+    <tr><td><b>阶段2</b></td><td>建图固定 NED 原点 + 坐标系对齐</td><td>飞控融合稳定 + 经纬度正确</td><td>阶段1</td></tr>
+    <tr><td><b>阶段3</b></td><td>DeepStream 分发 + VINS 接入</td><td>同一相机双消费者, VINS 帧率无损</td><td>阶段0</td></tr>
+    <tr><td><b>阶段4</b></td><td>实机标定 + 时间同步 + 失效策略</td><td>实机安全可用</td><td>阶段1-3</td></tr>
+    <tr><td><b>阶段5</b></td><td>全链路实机: 建图→导航→飞控→YOLO</td><td>全流程稳定</td><td>全部</td></tr>
+  </table>
+</div>
+
+<div class="card callout-yellow">
+  <b>下一步建议：</b>立即开始 <b>阶段0 的两个实测</b>（它们是全部后续工作的前提）。代码已就绪，只需在 Orin 上运行验证。
+</div>
+
+<div class="footer">
+  NPU-VINS 项目 · 下一步工作清单 · 生成于 2026-08-23
+</div>
+
+</div>
+</body>
+</html>
