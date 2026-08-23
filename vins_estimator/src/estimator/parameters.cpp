@@ -37,6 +37,7 @@ int NUM_OF_CAM;
 int STEREO;
 int USE_IMU;
 int MULTIPLE_THREAD;
+int INIT_STRICT_EXCITATION;   // 1=激励不足时拒绝初始化(等更多运动), 0=警告继续(默认)
 map<int, Eigen::Vector3d> pts_gt;
 std::string IMAGE0_TOPIC, IMAGE1_TOPIC;
 std::string FISHEYE_MASK;
@@ -242,6 +243,11 @@ void readParameters(std::string config_file)
     ROS_INFO("DEBUG_LOG: %d DEBUG_LOG_INTERVAL: %d", DEBUG_LOG, DEBUG_LOG_INTERVAL);
 
     MULTIPLE_THREAD = fsSettings["multiple_thread"];
+    // 方案C: 激励不足时是否拒绝初始化(默认0=警告继续, 1=严格等运动)
+    if (fsSettings["init_strict_excitation"].empty())
+        INIT_STRICT_EXCITATION = 0;
+    else
+        INIT_STRICT_EXCITATION = fsSettings["init_strict_excitation"];
 
     USE_IMU = fsSettings["imu"];
     printf("USE_IMU: %d\n", USE_IMU);

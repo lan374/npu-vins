@@ -847,8 +847,17 @@ bool Estimator::initialStructure()
         ROS_INFO("[INIT_DIAG] IMU variation var=%.4f (阈值0.25, 弱激励时scale不可观)", var);
         if(var < 0.25)
         {
-            ROS_INFO("IMU excitation not enouth!");
-            //return false;
+            // [方案C: 激励检测+主动警告] 弱激励下 scale 解算不可靠(实测可错12倍→建图膨胀)
+            // 明确警告用户增加运动激励(旋转/加减速), 避免带着错误 scale 建图
+            ROS_WARN("[INIT_WARN] IMU 激励不足(var=%.3f < 0.25), scale 可能解错导致建图误差大!"
+                     " 请在初始化期间增加运动(旋转/加速/减速), 或确认起始段已充分运动", var);
+            if (INIT_STRICT_EXCITATION)
+            {
+                // 严格模式: 激励不足时拒绝本次初始化, 等待滑窗积累更多运动后再试
+                // 注: 若数据全程弱激励(如匀速巡航), 严格模式会导致永不初始化, 需谨慎使用
+                ROS_WARN("[INIT_WARN] 严格模式: 拒绝弱激励初始化, 等待更多运动(可能延迟初始化)");
+                return false;
+            }
         }
     }
     // global sfm
