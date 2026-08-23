@@ -157,6 +157,7 @@ class Estimator
     double gps_s;
     Matrix3d gps_R;
     Vector3d gps_t;
+    bool gps_scale_corrected = false;   // 本次 alignGPS 是否校正了 scale(需重新 vector2double)
     void alignGPSByInitialWindow();
     bool getAlignedGPSForFrame(double frame_t, Vector3d &gps_xyz_vio, double &sigma);
     std::map<double, Vector3d> histPose;  // header -> VIO 位置 (用于对齐积累)

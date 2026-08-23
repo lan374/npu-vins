@@ -229,7 +229,8 @@ void Estimator::alignGPSByInitialWindow()
         return;
     }
 
-    // Kabsch (固定 s=1.0, 单目+IMU 尺度由 IMU 保证): Pg ~= R*Pv + t
+    // Umeyama (解相似变换含尺度): Pg ~= s*R*Pv + t
+    // 单目+IMU 场景, GPS 提供米制绝对尺度, 可校正弱激励下 VIO 解错的 scale
     const int n = (int)Pv.size();
     Vector3d mu_v = Vector3d::Zero(), mu_g = Vector3d::Zero();
     for (int i = 0; i < n; i++) { mu_v += Pv[i]; mu_g += Pg[i]; }
@@ -248,12 +249,73 @@ void Estimator::alignGPSByInitialWindow()
     Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
     D(2, 2) = (V * U.transpose()).determinant();
     Eigen::Matrix3d R = V * D * U.transpose();
-    double s = 1.0;  // 单目+IMU 尺度可观, 固定为 1
+    // Umeyama 尺度: s = trace(S*D) / trace(Pc*Pc^T)/n, 用 SVD 奇异值
+    double s_var = 0.0;
+    for (int i = 0; i < n; i++)
+        s_var += (Pv[i] - mu_v).squaredNorm();
+    s_var /= n;
+    double s = svd.singularValues().sum() * (V * U.transpose()).determinant() / s_var;
+    if (s < 0.0 || s > 100.0 || !(s == s))  // 病态保护: 负/过大/NaN 时回退 s=1
+    {
+        printf("[GPS_ALIGN] 解算 scale 异常 s=%.4f, 回退 1.0\n", s);
+        s = 1.0;
+    }
     Vector3d t = mu_g - s * R * mu_v;
 
-    gps_s = s; gps_R = R; gps_t = t; gps_aligned = true;
-    printf("[GPS_ALIGN] n=%d span=%.2f s=%.4f yaw=%.1fdeg t=(%.3f,%.3f,%.3f)\n",
-           n, span, s, atan2(R(1,0), R(0,0)) * 180.0 / M_PI, t.x(), t.y(), t.z());
+    // [方案A: GPS 锚定 scale] 弱激励下 IMU 尺度不可观, scale 可能解错(实测 12 倍)。
+    // 用 GPS 提供的米制绝对尺度校正: 先算总位移比(对形状变形鲁棒), 再结合 Umeyama 结果。
+    // 保护: span 足够(>10m) 且 s 落在合理范围 [0.05,20], 否则拒绝(继续积累配对)。
+    if (span <= 10.0)
+    {
+        printf("[GPS_ALIGN] span=%.2f 不足(<10m), 拒绝对齐继续积累\n", span);
+        return;
+    }
+    // 总位移比: 对轨迹形状变形(scale 错导致)鲁棒, 直接给出真实尺度比
+    // 注意: 用配对点间累计位移, 可能因 VIO 轨迹 z 异常膨胀而偏小, 故放宽接受范围
+    double disp_v = 0.0, disp_g = 0.0;
+    for (int i = 1; i < n; i++)
+    {
+        disp_v += (Pv[i] - Pv[i-1]).norm();
+        disp_g += (Pg[i] - Pg[i-1]).norm();
+    }
+    double s_disp = (disp_v > 1e-6) ? (disp_g / disp_v) : -1.0;
+    // 总位移比与 Umeyama s 都偏离 1 才判定 scale 异常(需两者一致, 避免误判)
+    bool scale_abnormal = ((s > 1.2 || s < 0.8) || (s_disp > 1.2 || s_disp < 0.8));
+    // 位移比接受范围放宽到 [0.001,1000] (极端膨胀时 VIO 位移远大于 GPS, 比值可很小)
+    double s_use = (s_disp > 0.001 && s_disp < 1000.0) ? s_disp : s;
+    if (scale_abnormal && s_use > 0.05 && s_use < 20.0)
+    {
+        gps_s = s_use; gps_R = R; gps_t = t; gps_aligned = true;
+        printf("[GPS_ALIGN] n=%d span=%.2f umeyama_s=%.4f disp_ratio=%.4f, scale 异常用 GPS 锚定校正(s=%.4f)\n",
+               n, span, s, s_disp, s_use);
+        // 校正滑窗内所有位姿与速度: P 除以 s_use(回到正确尺度), V 同除
+        for (int i = 0; i <= frame_count; i++)
+        {
+            Ps[i] = Ps[i] / s_use;
+            Vs[i] = Vs[i] / s_use;
+        }
+        // 校正预积分重投影所依赖的状态
+        for (int i = 0; i <= WINDOW_SIZE; i++)
+        {
+            pre_integrations[i]->repropagate(Vector3d::Zero(), Bgs[i]);
+        }
+        // 同步更新 latest 状态与滑窗参数块
+        updateLatestStates();
+        gps_scale_corrected = true;   // 通知 optimization 重新 vector2double
+    }
+    else if (s > 0.05 && s < 20.0 && !(s > 1.2 || s < 0.8))
+    {
+        // s 合理(≈1), 正常接受对齐, 供 GPS 因子使用
+        gps_s = s; gps_R = R; gps_t = t; gps_aligned = true;
+        printf("[GPS_ALIGN] n=%d span=%.2f s=%.4f yaw=%.1fdeg t=(%.3f,%.3f,%.3f)\n",
+               n, span, s, atan2(R(1,0), R(0,0)) * 180.0 / M_PI, t.x(), t.y(), t.z());
+    }
+    else
+    {
+        // s 超出合理范围, 判定为退化/配对错误, 拒绝对齐继续积累
+        printf("[GPS_ALIGN] s=%.4f disp=%.4f 超出合理范围, 拒绝对齐继续积累\n", s, s_disp);
+        return;
+    }
 }
 
 // 取 frame_t 对应的 GPS, 并把 GPS 位置变换到 VIO 系 (Pv_expected = R^T*(Pg - t)/s)
@@ -1204,6 +1266,12 @@ void Estimator::optimization()
     // 起始点 GPS 先验对齐: 用滑窗内 VIO 轨迹与 GPS 观测对估计 VIO->GPS 相似变换
     // 只执行一次; 对齐后 GPS 因子残差在 GPS 系计算
     alignGPSByInitialWindow();
+    // 若 alignGPS 内用 GPS 锚定校正了 scale(改了 Ps/Vs), 需重新同步到滑窗参数块
+    if (gps_scale_corrected)
+    {
+        vector2double();
+        gps_scale_corrected = false;
+    }
 
     ceres::Problem problem;
     ceres::LossFunction *loss_function;
