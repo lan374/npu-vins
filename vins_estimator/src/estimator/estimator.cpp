@@ -841,7 +841,10 @@ bool Estimator::initialStructure()
             //cout << "frame g " << tmp_g.transpose() << endl;
         }
         var = sqrt(var / ((int)all_image_frame.size() - 1));
-        //ROS_WARN("IMU variation %f!", var);
+        // [方案B: scale 稳健化] 记录实际激励 var, 判断是否低于阈值导致 scale 不可观
+        // 弱激励(var 小)时 scale 与重力/速度耦合强, LinearAlignment 病态 → scale 解错
+        // (实测 freq=15 时 scale 0.32 vs 正常 0.026, 建图膨胀 11 倍)
+        ROS_INFO("[INIT_DIAG] IMU variation var=%.4f (阈值0.25, 弱激励时scale不可观)", var);
         if(var < 0.25)
         {
             ROS_INFO("IMU excitation not enouth!");
@@ -1018,7 +1021,10 @@ bool Estimator::visualInitialAlign()
     Vector3d g_normalized = g.normalized();
     Vector3d ideal_g = Vector3d(0, 0, -G.norm()).normalized();
     double g_angle_deg = acos(g_normalized.dot(ideal_g)) * 180.0 / M_PI;
-    ROS_INFO("[INIT_DIAG] scale=%.4f |g|=%.3f g_angle(对理想重力)=%.1fdeg g=(%.3f,%.3f,%.3f)",
+    // [方案B: scale 稳健化] 记录 scale 供后续判断。
+    // 注意: scale 绝对值无统一先验(取决于场景尺度), 无法单凭数值判异常;
+    // 真正的 scale 校验由方案A(GPS 位移比)或运行期轨迹一致性完成。
+    ROS_INFO("[INIT_DIAG] scale=%.4f |g|=%.3f g_angle=%.1fdeg g=(%.3f,%.3f,%.3f)",
              init_scale, g.norm(), g_angle_deg, g.x(), g.y(), g.z());
     //Matrix3d rot_diff = R0 * Rs[0].transpose();
     Matrix3d rot_diff = R0;
