@@ -909,6 +909,10 @@ bool Estimator::visualInitialAlign()
     bool result = VisualIMUAlignment(all_image_frame, Bgs, g, x);
     if(!result)
     {
+        // [初始化诊断] 重力/尺度对齐失败(可见级别, 便于定位建图误差来源)
+        // 常见原因: 运动激励不足(IMU excitation)、g 模长偏离 9.81 超 0.5、scale 为负
+        // 失败后果: 若反复失败则初始化延迟; 若返回 true 但 g 方向有偏差则建图整体倾斜/尺度偏
+        ROS_INFO("[INIT_FAIL] visualIMUAlign failed (g/scale 对齐失败), 重力初始化未成功");
         ROS_DEBUG("solve g failed!");
         return false;
     }
@@ -945,6 +949,15 @@ bool Estimator::visualInitialAlign()
     double yaw = Utility::R2ypr(R0 * Rs[0]).x();
     R0 = Utility::ypr2R(Eigen::Vector3d{-yaw, 0, 0}) * R0;
     g = R0 * g;
+    // [初始化诊断] 记录初始化的 scale 与 g 方向(相对理想 -z 轴), 用于判断建图误差来源
+    // g 方向若明显偏离重力方向(如 pitch/roll 大), 说明加速度计混入运动分量或激励不足
+    // → 建图会整体倾斜/尺度偏, 需检查起始段是否静止或运动激励是否充分
+    double init_scale = s;
+    Vector3d g_normalized = g.normalized();
+    Vector3d ideal_g = Vector3d(0, 0, -G.norm()).normalized();
+    double g_angle_deg = acos(g_normalized.dot(ideal_g)) * 180.0 / M_PI;
+    ROS_INFO("[INIT_DIAG] scale=%.4f |g|=%.3f g_angle(对理想重力)=%.1fdeg g=(%.3f,%.3f,%.3f)",
+             init_scale, g.norm(), g_angle_deg, g.x(), g.y(), g.z());
     //Matrix3d rot_diff = R0 * Rs[0].transpose();
     Matrix3d rot_diff = R0;
     for (int i = 0; i <= frame_count; i++)
