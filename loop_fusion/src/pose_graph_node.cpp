@@ -174,6 +174,12 @@ void margin_point_callback(const sensor_msgs::PointCloudConstPtr &point_msg)
     pub_margin_cloud.publish(point_cloud);
 }
 
+// [在线保存地图] 通过 /pose_graph/save_trigger 话题触发保存 pose graph。
+// 背景: 原版 VINS 只在 command 线程 getchar() 读键盘 's' 触发保存 (pose_graph_node.cpp command()),
+//   后台运行(如 nohup 启动)时 stdin 不可用 → 无法产出地图文件, 预建图导航流程被阻断。
+// 用法: rostopic pub -1 /pose_graph/save_trigger std_msgs/Empty "{}"
+// 注意: 持有全局 m_process 锁, 与 pose_buf 处理线程(pose_callback->processPose)互斥,
+//   避免保存期间关键帧被并发修改导致的地图文件损坏; 保存是低频操作, 对实时性无影响。
 void save_trigger(const std_msgs::Empty::ConstPtr& msg)
 {
     printf("[SAVE_TRIGGER] 收到保存指令, 保存 pose graph\n");
@@ -481,6 +487,7 @@ int main(int argc, char **argv)
     ros::Subscriber sub_extrinsic = n.subscribe("/vins_estimator/extrinsic", 2000, extrinsic_callback);
     ros::Subscriber sub_point = n.subscribe("/vins_estimator/keyframe_point", 2000, point_callback);
     ros::Subscriber sub_margin_point = n.subscribe("/vins_estimator/margin_cloud", 2000, margin_point_callback);
+    // 在线保存地图触发话题: 队列取 1(最新指令), 保存为低频操作, 无需积压历史指令
     ros::Subscriber sub_save = n.subscribe("/pose_graph/save_trigger", 1, save_trigger);
 
     if (LOAD_PREVIOUS_POSE_GRAPH)

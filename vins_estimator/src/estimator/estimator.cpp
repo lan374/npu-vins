@@ -399,6 +399,13 @@ bool Estimator::IMUAvailable(double t)
 
 void Estimator::processMeasurements()
 {
+    // [多线程VIO确定性] 禁用本线程 OpenMP 并行 → 消除 Ceres 浮点约简的非确定性。
+    // 根因: 系统 Ceres 1.14 编译时启用 OpenMP(USE_OPENMP, 链接 libgomp+liblapack),
+    //   即使 ceres_num_threads=1, Ceres 内部线性求解的 OpenMP 浮点约简在多线程并发下
+    //   求和顺序不固定 → 尾数级非确定(~1e-9), 经滑窗优化/边缘化逐帧累积 → 中段 yaw 差 3-8°、
+    //   位置差数米 → 预建图导航"建图趟 vs 导航趟" VIO 不一致 → 回环错误拉偏(20~68m 跳变)。
+    // 注: 该调用仅影响本线程(processThread), 实测 ceres_num_threads=1/2 性能几乎相同
+    //   (solver 中位 ~9ms, 差异 <1.5%), 故确定性的代价可忽略。
     omp_set_num_threads(1);
     // 固定本线程的 OpenCV RANSAC 随机种子 (cv::theRNG 是线程局部, main 线程设置不影响此处;
     // 不设则每次运行用系统时间种子 → VIO 非确定性, 同一数据两次运行轨迹不同 → 预建图导航漂移)
