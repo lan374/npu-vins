@@ -5,7 +5,7 @@ num_of_cam: 1
 imu_topic: "/midair_imu"
 image0_topic: "/midair_cam0"
 image1_topic: "/midair_cam1"
-output_path: "/home/yl/my_project/my_vio/euroc/eval/midair_enu_vio/"
+output_path: "<workspace>/euroc/eval/midair_enu_vio/"
 cam0_calib: "cam0_midair_1024.yaml"
 cam1_calib: "cam0_midair_1024.yaml"
 image_width: 1024
@@ -63,5 +63,5 @@ g_norm: 9.81
 estimate_td: 0
 td: 0.0
 load_previous_pose_graph: 0
-pose_graph_save_path: "/home/yl/my_project/my_vio/euroc/eval/midair_pose_graph/"
+pose_graph_save_path: "<workspace>/euroc/eval/midair_pose_graph/"
 save_image: 0

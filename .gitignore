@@ -1,1 +1,42 @@
+# ---- IDE / 编辑器 ----
 .vscode/
+.idea/
+*.swp
+*.swo
+
+# ---- 构建产物 ----
+devel/
+build/
+output/
+log/
+*.o
+*.so
+*.a
+
+# ---- 测试数据与输出 ----
+*.bag
+*.csv
+*.tum
+data/
+test_data/
+
+# ---- 本地测试配置 (含本机绝对路径/测试专用参数, 不公开) ----
+# UZH-FPV 建图/导航测试配置
+config/uzh_fpv/.pg_*.yaml
+config/uzh_fpv/.mh03_*.yaml
+config/uzh_fpv/.cmp_*.yaml
+config/uzh_fpv/.strict_*.yaml
+config/uzh_fpv/.warn_*.yaml
+config/uzh_fpv/.run_*.yaml
+config/uzh_fpv/.kitti01_*.yaml
+config/uzh_fpv/.f15_*.yaml
+# Euroc 测试配置
+config/euroc/.mh03_*.yaml
+config/euroc/.mh03_test.yaml
+# KITTI 测试配置
+config/kitti_odom/.kitti01_*.yaml
+
+# ---- 地图/点云产物 ----
+*.briefdes.dat
+*.keypoints.txt
+pose_graph.txt

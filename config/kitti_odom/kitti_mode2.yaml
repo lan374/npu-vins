@@ -7,7 +7,7 @@ num_of_cam: 2
 imu_topic: ""
 image0_topic: "/leftImage"
 image1_topic: "/rightImage"
-output_path: "/home/yl/my_project/my_vio/euroc/eval/kitti01/mode2/"
+output_path: "<workspace>/euroc/eval/kitti01/mode2/"
 
 #debug logging (accuracy.csv uses KITTI GT from <root>/poses/XX.txt)
 debug_log: 1

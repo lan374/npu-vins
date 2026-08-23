@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GNSS 拒止环境预建图导航系统 - 定稿方案</title>
+<style>
+  :root {
+    --bg: #f8f9fa;
+    --card: #ffffff;
+    --border: #dee2e6;
+    --text: #212529;
+    --muted: #6c757d;
+    --accent: #0d6efd;
+    --red: #dc3545;
+    --yellow: #ffc107;
+    --green: #198754;
+    --code-bg: #e9ecef;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    padding: 24px;
+  }
+  .container { max-width: 1100px; margin: 0 auto; }
+  header {
+    background: linear-gradient(135deg, #0d6efd, #0a58ca);
+    color: #fff;
+    padding: 32px 36px;
+    border-radius: 12px;
+    margin-bottom: 24px;
+  }
+  header h1 { font-size: 1.8rem; margin-bottom: 8px; }
+  header p { opacity: 0.9; font-size: 0.95rem; }
+  .badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .b-red { background: #dc3545; color: #fff; }
+  .b-yellow { background: #ffc107; color: #212529; }
+  .b-green { background: #198754; color: #fff; }
+  .b-blue { background: #0d6efd; color: #fff; }
+  .b-gray { background: #6c757d; color: #fff; }
+
+  h2 {
+    font-size: 1.35rem;
+    margin: 32px 0 16px;
+    padding-bottom: 8px;
+    border-bottom: 3px solid var(--accent);
+  }
+  h3 { font-size: 1.1rem; margin: 20px 0 10px; }
+  p { margin: 8px 0; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 0.9rem;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #f1f3f5; font-weight: 600; white-space: nowrap; }
+  tr:nth-child(even) { background: #f8f9fa; }
+
+  pre {
+    background: #212529;
+    color: #e9ecef;
+    padding: 16px 20px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    margin: 12px 0;
+    font-family: "SF Mono", Consolas, "Courier New", monospace;
+  }
+  code {
+    background: var(--code-bg);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.85em;
+  }
+  pre code { background: none; padding: 0; }
+
+  .arch {
+    background: #0f172a;
+    border-radius: 10px;
+    padding: 20px;
+    overflow-x: auto;
+  }
+  .arch pre { background: none; margin: 0; }
+
+  .flow { text-align: center; margin: 8px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 768px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .risk-high { border-left: 4px solid var(--red); }
+  .risk-mid { border-left: 4px solid var(--yellow); }
+  .risk-low { border-left: 4px solid var(--green); }
+
+  .callout {
+    background: #fff3cd;
+    border: 1px solid #ffc107;
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 12px 0;
+    font-size: 0.9rem;
+  }
+  .callout-blue {
+    background: #cfe2ff;
+    border: 1px solid #0d6efd;
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 12px 0;
+    font-size: 0.9rem;
+  }
+  ul, ol { padding-left: 24px; margin: 8px 0; }
+  li { margin: 4px 0; }
+  .footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .tag { font-size: 0.8rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>GNSS 拒止环境预建图导航系统 — 定稿方案</h1>
+  <p>Orin Nano Super · VINS-Fusion · ArduPilot EKF3 · DeepStream-YOLO | 文档版本 v1.0</p>
+  <p class="tag">场景: 30m 低空 · 18m/s · 跑道视觉退化 · GNSS 拒止 · 算力有限(Orin Nano Super 8GB)</p>
+</header>
+
+<!-- ======================= 1. 架构 ======================= -->
+<h2>一、系统架构（定稿）</h2>
+
+<div class="card">
+  <h3>1.1 整体拓扑</h3>
+  <div class="arch"><pre><code>
+┌────────────────────────── 机载 Orin Nano Super (8GB · 6核ARM · 1024CUDA) ──────────────────────────┐
+│                                                                                                      │
+│  [USB3.0 单目相机 1920x1080@30fps]                                                                   │
+│        │ (唯一消费者: DeepStream pipeline)                                                           │
+│        ▼                                                                                             │
+│  ┌──────────────────────────────────────────────────┐                                               │
+│  │ DeepStream-YOLO pipeline (GPU · 1080p推理)       │                                               │
+│  │   ├─ 推理分支 ──► 检测/分类 ──► 目标经纬度(Python) │  ← YOLO 已开发                                │
+│  │   └─ 图像输出分支 ──/camera/image_raw──► VINS     │  ← 降采样参数可配(预留)                       │
+│  └──────────────────────────────┬───────────────────┘                                               │
+│                                 │ sensor_msgs/Image (原始帧·不破坏几何)                              │
+│                                 ▼                                                                    │
+│  ┌──────────────────────────────┐      ┌────────────────────────────┐                              │
+│  │ VINS vins_node (CPU)         │      │ GPS接收机(建图阶段直连机载)   │                              │
+│  │ VIO: 特征跟踪+IMU+Ceres优化  │      └────────────┬───────────────┘                              │
+│  └──────────────┬───────────────┘                   │ GPS→scale锚定(方案A)                         │
+│                 │ /vins_estimator/odometry (ENU)     ▼                                              │
+│                 ▼                                   ┌──────────────────────────┐                    │
+│  ┌──────────────────────────────┐                  │ 地图数据:                 │                    │
+│  │ loop_fusion (回环+位姿图)     │◄─ mode: build/nav─│  · 关键帧+描述子          │                    │
+│  └──────────────┬───────────────┘                  │  · NED原点(VIO坐标)        │                    │
+│                 │ /loop_fusion/odometry_rect       │  · 跑道起点经纬度          │                    │
+│                 │ (ENU·回环修正后·发给飞控用)        └───────────┬──────────────┘                    │
+│                 ▼                                              │                                    │
+│  ┌─────────────────────────────────────────────────────────────▼─────────────┐                     │
+│  │ 【飞控桥节点 vision_odom_bridge】(新增)                                    │                     │
+│  │  ENU→NED + 建图固定原点偏移 + VISUAL_ODOMETRY打包 + boost::asio串口         │                     │
+│  └────────────────────────────────────────────┬────────────────────────────────┘                     │
+└────────────────────────────────────────────────┼────────────────────────────────────────────────────┘
+                                                 │ 串口UART /dev/ttyTHS1 @921600
+                                                 ▼
+                                       [ArduPilot EKF3 视觉融合]
+
+   另: DeepStream-YOLO 目标经纬度解算 依赖 ①相机位姿(/vins_estimator/camera_pose)
+       ②建图NED原点 + 跑道起点经纬度偏移
+</code></pre></div>
+</div>
+
+<div class="card">
+  <h3>1.2 数据流</h3>
+  <table>
+    <tr><th>流</th><th>方向</th><th>数据</th><th>频率</th><th>说明</th></tr>
+    <tr><td>相机帧</td><td>USB → DeepStream</td><td>1080p YUV/NV12</td><td>30fps</td><td>唯一消费者</td></tr>
+    <tr><td>图像分发</td><td>DeepStream → VINS</td><td>sensor_msgs/Image(降采样)</td><td>待实测(≤30fps)</td><td>VINS 用 640(预留参数)</td></tr>
+    <tr><td>IMU</td><td>飞控/串口 → VINS</td><td>IMU 消息</td><td>≥200Hz</td><td>高频, 需时间同步</td></tr>
+    <tr><td>GPS</td><td>接收机 → VINS</td><td>navsatfix</td><td>建图阶段</td><td>锚定 scale + NED原点经纬度</td></tr>
+    <tr><td>VIO 位姿</td><td>VINS → loop_fusion</td><td>/vins_estimator/odometry (ENU)</td><td>20Hz</td><td>纯VIO输出</td></tr>
+    <tr><td>导航位姿</td><td>loop_fusion → 飞控桥</td><td>/loop_fusion/odometry_rect (ENU修正)</td><td>20Hz</td><td><b>发给飞控的源(已定)</b></td></tr>
+    <tr><td>飞控位姿</td><td>飞控桥 → ArduPilot</td><td>VISUAL_ODOMETRY (NED)</td><td>≥20Hz</td><td>串口直发, 不用mavros</td></tr>
+    <tr><td>相机位姿</td><td>VINS → YOLO</td><td>/vins_estimator/camera_pose</td><td>20Hz</td><td>YOLO 经纬度解算用</td></tr>
+  </table>
+</div>
+
+<!-- ======================= 2. 关键决策 ======================= -->
+<h2>二、关键决策记录</h2>
+
+<div class="card">
+  <table>
+    <tr><th>#</th><th>决策项</th><th>结论</th><th>理由</th></tr>
+    <tr><td>1</td><td>飞控型号</td><td>ArduPilot</td><td>用户确认</td></tr>
+    <tr><td>2</td><td>数据流方向</td><td>定位→飞控</td><td>机载把 VIO/融合位姿发给飞控做位置控制</td></tr>
+    <tr><td>3</td><td>飞控位姿源</td><td><code>/loop_fusion/odometry_rect</code></td><td>回环修正后最准</td></tr>
+    <tr><td>4</td><td>MAVLink 消息</td><td><b>VISUAL_ODOMETRY</b></td><td>含姿态+速度+协方差, EKF3 支持长延迟补偿</td></tr>
+    <tr><td>5</td><td>ROS 策略</td><td><b>保留 ROS 作数据管道, 脱离 mavros</b></td><td>ROS 不影响 VINS 速率(实测), 去 mavros 减轻负载</td></tr>
+    <tr><td>6</td><td>飞控通信</td><td>自写飞控桥节点 + boost::asio 串口直发</td><td>不依赖 mavros, 轻量</td></tr>
+    <tr><td>7</td><td>NED 原点</td><td><b>建图固定原点</b></td><td>建图时记录跑道起点VIO坐标+经纬度, 统一导航/飞控/YOLO</td></tr>
+    <tr><td>8</td><td>YOLO 推理分辨率</td><td><b>1080p 原分辨率</b></td><td>用户已定(需实测30fps, 兜底量化/降采样)</td></tr>
+    <tr><td>9</td><td>VINS 分辨率</td><td><b>预留降采样参数(默认640)</b></td><td>需实测, 保 VIO 20Hz 预算</td></tr>
+    <tr><td>10</td><td>相机分发</td><td><b>DeepStream 分发</b></td><td>DeepStream 是唯一相机消费者, 加分支发 sensor_msgs/Image</td></tr>
+    <tr><td>11</td><td>相机</td><td>USB 3.0 单目</td><td>1080p@30fps 带宽够(USB3.0)</td></tr>
+  </table>
+</div>
+
+<!-- ======================= 3. NED 原点 ======================= -->
+<h2>三、NED 原点（核心概念）</h2>
+
+<div class="card callout-blue">
+  <p><b>NED 原点 = 把 VIO 的局部坐标"钉"到地球上的参照点（跑道起点 + 该点经纬度）</b></p>
+  <ul>
+    <li><b>VIO 世界系</b>: 从 VIO 初始化那刻算起的局部坐标(0,0,0), yaw=0 重力对齐 (ENU)</li>
+    <li><b>NED 原点</b>: 把它们统一到一个固定的地球锚点(跑道起点/起飞点 + 经纬度)</li>
+  </ul>
+</div>
+
+<div class="card">
+  <h3>为什么必须定</h3>
+  <table>
+    <tr><th>用途</th><th>不定 NED 原点的后果</th></tr>
+    <tr><td>飞控 EKF3 融合</td><td>VIO 每次起点不同 → 视觉位姿坐标系每次都变 → EKF3 丢弃/不信任视觉数据</td></tr>
+    <tr><td>YOLO 目标经纬度</td><td>目标经纬度 = 飞机绝对位置 + 目标相对飞机, VIO 起点不定则经纬度漂动</td></tr>
+    <tr><td>建图↔导航衔接</td><td>建图 world 系 vs 导航起始系无法统一</td></tr>
+  </table>
+  <h3>实现（建图固定原点）</h3>
+  <ol>
+    <li>建图时, 在跑道起点记录 <code>NED原点 = VIO坐标(0,0,0 附近) + 该点GPS经纬度</code></li>
+    <li>存进地图数据, 导航/飞控/YOLO 都对齐到它</li>
+    <li>飞控桥: <code>P_ned_world = R_enu2ned·P_vio + origin_offset</code></li>
+  </ol>
+</div>
+
+<!-- ======================= 4. 坐标系转换 ======================= -->
+<h2>四、坐标系转换</h2>
+
+<div class="card">
+  <h3>4.1 ENU → NED</h3>
+  <pre><code>ENU (x东, y北, z上) → NED (x北, y东, z下):
+旋转矩阵  R = [[0,1,0],
+             [1,0,0],
+             [0,0,-1]]
+
+位置:  P_ned = R · P_enu + origin_offset   (origin 为 NED 原点在 ENU 系的位置)
+姿态:  q_ned = Quaternion(R) ⊗ q_enu
+速度:  V_ned = R · V_enu</code></pre>
+  <h3>4.2 YOLO 目标经纬度解算（像素→世界→经纬度）</h3>
+  <pre><code>像素(u,v) --内参--> 归一化相机坐标 --外参(ric/tic)--> 机体系
+  --相机位姿(/vins_estimator/camera_pose)--> 世界系(ENU)
+  --建图NED原点偏移--> NED --(跑道起点经纬度)--> lat/lon
+  注: 深度获取由用户已有YOLO流程处理(不在此系统范围)</code></pre>
+</div>
+
+<!-- ======================= 5. 飞控桥接口 ======================= -->
+<h2>五、飞控桥节点接口定义（拟新增）</h2>
+
+<div class="card">
+  <h3>5.1 节点: <code>vision_odom_bridge</code></h3>
+  <table>
+    <tr><th>项</th><th>定义</th></tr>
+    <tr><td>订阅</td><td><code>/loop_fusion/odometry_rect</code> (nav_msgs/Odometry, ENU)</td></tr>
+    <tr><td>输出</td><td>MAVLink <code>VISUAL_ODOMETRY</code> → 串口 /dev/ttyTHS1 @921600</td></tr>
+    <tr><td>转换</td><td>ENU→NED + 建图固定原点偏移</td></tr>
+    <tr><td>依赖</td><td>MAVLink C++ 库、boost::asio、Eigen、ROS</td></tr>
+  </table>
+  <h3>5.2 参数</h3>
+  <pre><code># config / parameter server
+odom_topic:  "/loop_fusion/odometry_rect"   # 位姿源(已定)
+serial_port: "/dev/ttyTHS1"
+baud:        921600
+# NED 原点(建图固定): VIO 系下的原点 + 经纬度
+origin_vio:   [0, 0, 0]     # 建图记录
+origin_latlon:[lat, lon, alt]  # 跑道起点
+pos_variance: 0.05          # 位置协方差 m² (EKF3 用)
+yaw_variance: 0.01          # 偏航协方差 rad²
+</code></pre>
+  <h3>5.3 核心流程 onOdom()</h3>
+  <ol>
+    <li>读 odometry_rect: pose(位置+四元数ENU) + twist(线速度ENU)</li>
+    <li>ENU→NED: 位置 [y,x,-z], 姿态左乘 R_enu2ned, 速度 [vy,vx,-vz]</li>
+    <li>加原点偏移: P_ned_world = P_ned + origin</li>
+    <li>打包 VISUAL_ODOMETRY (msg id 66): time_usec, position(3), quaternion(4), velocity(3), pos_cov, vel_cov</li>
+    <li>boost::asio 串口异步写 MAVLink 帧</li>
+  </ol>
+</div>
+
+<!-- ======================= 6. DeepStream-YOLO 并行 ======================= -->
+<h2>六、DeepStream-YOLO 并行方案</h2>
+
+<div class="card">
+  <h3>6.1 可行性结论: <span class="badge b-green">可行</span></h3>
+  <p>资源互补: <b>VINS 吃 CPU</b>(OpenCV/Ceres), <b>DeepStream-YOLO 吃 GPU</b>(TensorRT) → 互不争抢主要资源</p>
+
+  <h3>6.2 资源预算 (Orin Nano Super 8GB)</h3>
+  <table>
+    <tr><th>组件</th><th>配置</th><th>CPU</th><th>内存</th><th>GPU显存</th><th>帧率</th></tr>
+    <tr><td>DeepStream-YOLO</td><td>1080p 原分辨率推理</td><td>~0.5-1核</td><td>~300MB</td><td><b>~2.5-3GB</b></td><td>目标30fps</td></tr>
+    <tr><td>NVDec 解码</td><td>GPU 硬解</td><td>0</td><td>-</td><td>~0.3GB</td><td>-</td></tr>
+    <tr><td>VINS</td><td>640(降采样待实测)</td><td>~1.2核</td><td>~500MB</td><td>0</td><td>20Hz</td></tr>
+    <tr><td>loop_fusion + 飞控桥</td><td>-</td><td>~0.4核</td><td>~350MB</td><td>0</td><td>-</td></tr>
+    <tr><td><b>合计</b></td><td></td><td><b>~2.1-2.6/6核</b></td><td>~1.2GB</td><td><b>~3-3.5GB/8GB</b></td><td></td></tr>
+    <tr><td><b>余量</b></td><td></td><td>~3.4核</td><td>~6.8GB</td><td>~4.5GB</td><td>✅</td></tr>
+  </table>
+
+  <div class="callout">
+    <b>⚠️ 最大变量: 1080p YOLO 推理</b> — 1080p 直推比缩放到 640 的 GPU 需求高 1.5-2 倍。
+    Orin Nano 8GB(1024CUDA) 跑 1080p:
+    <ul>
+      <li>YOLOv8n/s @1080p: 可能勉强 20-30fps, 需 TensorRT INT8 量化</li>
+      <li>YOLOv8m/l @1080p: 大概率达不到 30fps</li>
+    </ul>
+    <b>兜底: 量化(INT8) / 降采样推理</b>
+  </div>
+</div>
+
+<div class="card">
+  <h3>6.3 同一相机分发的关键约束</h3>
+  <table>
+    <tr><th>约束</th><th>说明</th><th>方案</th></tr>
+    <tr><td>USB 相机独占</td><td>单相机一次只允许一个进程打开</td><td>DeepStream pipeline 作为唯一消费者, 内部加输出分支</td></tr>
+    <tr><td>VINS 需原始帧</td><td>YOLO 的 resize/预处理不能破坏 VINS 特征匹配</td><td>输出分支给 VINS 原始帧(仅格式转换)</td></tr>
+    <tr><td>VINS 分辨率</td><td>1080p 会让 VINS e2e 超预算</td><td>降采样到 640(预留参数), 实测确认</td></tr>
+    <tr><td>时间同步</td><td>相机/IMU/GPS 时间戳需对齐</td><td>软件对齐 + 可选硬件同步</td></tr>
+  </table>
+</div>
+
+<!-- ======================= 7. 实际应用细节清单 ======================= -->
+<h2>七、实际应用细节清单</h2>
+
+<div class="card risk-high">
+  <h3>🔴 高优先级（必须, 不做会失败/危险）</h3>
+  <table>
+    <tr><th>细节</th><th>问题</th><th>状态</th></tr>
+    <tr><td>实机相机/IMU 标定</td><td>现在用 UZH 标定, 实机必须重标(畸变+IMU外参)</td><td>待做</td></tr>
+    <tr><td>传感器时间同步</td><td>相机曝光/IMU/GPS 时间戳, 无同步则 VIO 精度骤降</td><td>待做</td></tr>
+    <tr><td>建图固定 NED 原点</td><td>跑道起点VIO坐标+经纬度, 统一导航/飞控/YOLO</td><td>✅策略已定</td></tr>
+    <tr><td>失效/降级策略</td><td>VIO发散/相机/IMU掉线/回环丢失 → 飞控安全处理</td><td>待设计</td></tr>
+    <tr><td>GNSS 拒止→vision 切换</td><td>飞控自动从 GPS 切到视觉融合</td><td>待设计</td></tr>
+    <tr><td><b>Orin 实际负载验证</b></td><td>桌面21ms≠Orin(ARM)~40ms, 需实测 VINS+YOLO+桥是否20Hz达标</td><td><b>最高优先实测</b></td></tr>
+  </table>
+</div>
+
+<div class="card risk-mid">
+  <h3>🟡 中优先级（影响精度/体验）</h3>
+  <table>
+    <tr><th>细节</th><th>说明</th><th>状态</th></tr>
+    <tr><td>高度/到地距离</td><td>30m 高空, VIO z 漂移需气压计/测距辅助</td><td>待评估</td></tr>
+    <tr><td>导航起点重定位</td><td>导航开始对齐到地图(复用方案A/B探索)</td><td>已探索, 待落地</td></tr>
+    <tr><td>建图质量验收</td><td>GPS 误差评估 + INIT_DIAG scale 校验</td><td>诊断已有</td></tr>
+    <tr><td>VINS 分辨率降采样参数</td><td>预留, 实测定 640 是否够</td><td>✅参数预留</td></tr>
+    <tr><td>YOLO@1080p 帧率/量化</td><td>实测30fps, 达不到则量化/降采样</td><td>待实测</td></tr>
+    <tr><td>跑道光流/模糊</td><td>18m/s 高速运动模糊(ORB方案实机验证)</td><td>方案已做, 待实机</td></tr>
+  </table>
+</div>
+
+<div class="card risk-low">
+  <h3>🟢 低优先级（增强）</h3>
+  <table>
+    <tr><th>细节</th><th>说明</th></tr>
+    <tr><td>双链路冗余 / 日志黑匣子</td><td>可靠性增强</td></tr>
+    <tr><td>手动接管机制</td><td>视觉失效回飞控内置传感器控制</td></tr>
+  </table>
+</div>
+
+<!-- ======================= 8. 风险 ======================= -->
+<h2>八、风险评估</h2>
+
+<div class="card">
+  <table>
+    <tr><th>风险</th><th>等级</th><th>缓解</th></tr>
+    <tr><td>VIO 发散/漂移(弱纹理跑道)</td><td><span class="badge b-red">高</span></td><td>已做大量工作(ORB恢复/确定性/回环), 需实机验证</td></tr>
+    <tr><td>视觉定位 vs 飞控传感器冲突</td><td><span class="badge b-red">高</span></td><td>EKF3 融合权重、外点剔除</td></tr>
+    <tr><td>Orin CPU 过载 → 丢帧/卡死</td><td><span class="badge b-red">高</span></td><td>预算管理、降频、YOLO 量化、VINS 降采样</td></tr>
+    <tr><td>相机/IMU 时间戳不同步</td><td><span class="badge b-yellow">中</span></td><td>硬件同步/软件时间戳对齐</td></tr>
+    <tr><td>YOLO@1080p 达不到 30fps</td><td><span class="badge b-yellow">中</span></td><td>INT8 量化 / 降采样推理兜底</td></tr>
+    <tr><td>USB 相机分发带宽/延迟</td><td><span class="badge b-yellow">中</span></td><td>USB3.0 带宽够, 需验证分发延迟</td></tr>
+  </table>
+</div>
+
+<!-- ======================= 9. 实施节奏 ======================= -->
+<h2>九、实施节奏（建议）</h2>
+
+<div class="card">
+  <table>
+    <tr><th>步骤</th><th>内容</th><th>验证目标</th></tr>
+    <tr><td><b>第1步</b></td><td>Orin 上裸跑 VINS + loop_fusion + 飞控桥(不带YOLO)</td><td>实测 20Hz + 位姿正常 + NED 原点对齐</td></tr>
+    <tr><td><b>第2步</b></td><td>叠加 DeepStream-YOLO 分发, 验证同一相机双消费者</td><td>VINS 帧率 + YOLO@1080p 帧率 + 原始帧无损</td></tr>
+    <tr><td><b>第3步</b></td><td>集成建图固定 NED 原点(VIO/飞控/YOLO 三对齐)</td><td>飞控融合稳定 + YOLO 经纬度正确</td></tr>
+    <tr><td><b>第4步</b></td><td>全链路实机: 建图→导航→飞控→YOLO</td><td>全流程稳定</td></tr>
+  </table>
+
+  <div class="callout-blue">
+    <b>优先做第 1 步的两个实测（决定性瓶颈）:</b>
+    <ol>
+      <li><b>Orin 负载</b>: VINS(640 vs 1080p) 的 e2e 实测 → 确认 20Hz 达标</li>
+      <li><b>YOLO@1080p 帧率</b>: 实测是否 30fps → 决定是否量化/降采样</li>
+    </ol>
+  </div>
+</div>
+
+<!-- ======================= 10. 已完成的代码改动 ======================= -->
+<h2>十、已完成的代码改动（本轮提交）</h2>
+
+<div class="card">
+  <table>
+    <tr><th>提交</th><th>内容</th></tr>
+    <tr><td><code>ce89251</code></td><td>初始化诊断日志 INIT_DIAG/INIT_FAIL (scale/g 方向可见)</td></tr>
+    <tr><td><code>48cd019</code></td><td>方案A: GPS 锚定 scale (建图阶段校正弱激励下解错的 VIO 尺度)</td></tr>
+    <tr><td><code>d74d339</code></td><td>方案B: scale 稳健化诊断 (IMU variation 值可见)</td></tr>
+    <tr><td><code>28caac8</code></td><td>方案C: 初始化激励检测+主动警告 (可选严格模式)</td></tr>
+    <tr><td><code>3445f26</code></td><td>vins 侧同步 mode 参数 (导航输出路径加 _nav)</td></tr>
+    <tr><td><code>38938cc</code></td><td>建图/导航模式 mode 参数 (build/nav 统一切换)</td></tr>
+    <tr><td><code>4a777ab</code></td><td>地图加载默认线程数改 1 (多线程卡死)</td></tr>
+    <tr><td><code>c419582</code></td><td>回环可视化 hconcat 崩溃修复 (地图加载帧 image 为空)</td></tr>
+    <tr><td><code>80c581d</code></td><td>确定性线程同步 (离线评测逐帧等待 process 线程)</td></tr>
+    <tr><td><code>7fa889f</code></td><td>save_trigger topic 触发保存地图</td></tr>
+    <tr><td><code>b9cf5e3</code></td><td>根治多线程 VIO 非确定性 (Ceres OpenMP + RNG)</td></tr>
+  </table>
+</div>
+
+<div class="footer">
+  VINS-Fusion 预建图导航系统 · 定稿方案 v1.0 · 生成日期 2026-08-23
+</div>
+
+</div>
+</body>
+</html>

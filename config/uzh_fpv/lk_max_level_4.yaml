@@ -10,7 +10,7 @@ num_of_cam: 1
 imu_topic: "/snappy_imu"
 image0_topic: "/snappy_cam/stereo_l"
 image1_topic: "/snappy_cam/stereo_r"
-output_path: "/home/yl/my_project/my_vio/euroc/eval/config_ablation_lk_optimizer/lk_max_level_4/"
+output_path: "<workspace>/euroc/eval/config_ablation_lk_optimizer/lk_max_level_4/"
 
 cam0_calib: "cam0_snapdragon_indoor_45.yaml"
 cam1_calib: "cam1_snapdragon.yaml"
@@ -86,5 +86,5 @@ td: 0.0
 
 #loop closure parameters
 load_previous_pose_graph: 0
-pose_graph_save_path: "/home/yl/my_project/my_vio/slam_ws/output/pose_graph/"
+pose_graph_save_path: "<output>/pose_graph/"
 save_image: 0

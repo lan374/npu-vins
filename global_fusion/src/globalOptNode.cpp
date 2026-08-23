@@ -31,7 +31,7 @@ nav_msgs::Path *global_path;
 double last_vio_t = -1;
 std::queue<sensor_msgs::NavSatFixConstPtr> gpsQueue;
 std::mutex m_buf;
-std::string gpsResultFile = "/home/yl/output/vio_global.csv";
+std::string gpsResultFile = "<output>/vio_global.csv";
 
 void publish_car_model(double t, Eigen::Vector3d t_w_car, Eigen::Quaterniond q_w_car)
 {
@@ -170,7 +170,7 @@ int main(int argc, char **argv)
 {
     ros::init(argc, argv, "globalEstimator");
     ros::NodeHandle n("~");
-    n.param<std::string>("gps_result_file", gpsResultFile, "/home/yl/output/vio_global.csv");
+    n.param<std::string>("gps_result_file", gpsResultFile, "<output>/vio_global.csv");
 
     global_path = &globalEstimator.global_path;
 
