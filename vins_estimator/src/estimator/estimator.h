@@ -11,6 +11,7 @@
  
 #include <thread>
 #include <mutex>
+#include <atomic>
 #include <std_msgs/Header.h>
 #include <std_msgs/Float32.h>
 #include <ceres/ceres.h>
@@ -49,7 +50,7 @@ class Estimator
     void initFirstPose(Eigen::Vector3d p, Eigen::Matrix3d r);
     void inputIMU(double t, const Vector3d &linearAcceleration, const Vector3d &angularVelocity);
     void inputFeature(double t, const map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> &featureFrame);
-    void inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1 = cv::Mat());
+    bool inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1 = cv::Mat());
     void processIMU(double t, double dt, const Vector3d &linear_acceleration, const Vector3d &angular_velocity);
     void processImage(const map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> &image, const double header);
     void processMeasurements();
@@ -71,6 +72,12 @@ class Estimator
                                               vector<pair<double, Eigen::Vector3d>> &gyrVector);
     void getPoseInWorldFrame(Eigen::Matrix4d &T);
     void getPoseInWorldFrame(int index, Eigen::Matrix4d &T);
+    // [确定性线程同步] 请求 processThread 退出(用于离线测试优雅结束, 避免析构 join 死锁)
+    void requestStop();
+    // 等待 processThread 处理完时间戳>=t 的帧 (timeout_ms 超时返回 false)
+    bool waitForProcessed(double t, int timeout_ms = 300000);
+    // 读取"已处理到 t"的位姿, 返回是否就绪(未就绪则不写 T)
+    bool getProcessedPoseInWorldFrame(double t, Eigen::Matrix4d &T);
     void predictPtsInNextFrame();
     void outliersRejection(set<int> &removeIndex);
     double reprojectionError(Matrix3d &Ri, Vector3d &Pi, Matrix3d &rici, Vector3d &tici,
@@ -106,6 +113,11 @@ class Estimator
 
     std::thread trackThread;
     std::thread processThread;
+
+    // [确定性线程同步] processThread 处理完成的最新帧时间戳 / 停止请求标志
+    // (原子量, 供离线测试主线程安全等待/读取, 消除与 processThread 的竞争)
+    std::atomic<double> lastProcessedHeader{-1.0};
+    std::atomic<bool> stopThread{false};
 
     FeatureTracker featureTracker;
 

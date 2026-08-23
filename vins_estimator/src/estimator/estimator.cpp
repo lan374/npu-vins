@@ -26,6 +26,7 @@ Estimator::Estimator(): f_manager{Rs}
 
 Estimator::~Estimator()
 {
+    stopThread.store(true);
     if (MULTIPLE_THREAD)
     {
         processThread.join();
@@ -268,7 +269,7 @@ bool Estimator::getAlignedGPSForFrame(double frame_t, Vector3d &gps_xyz_vio, dou
     return true;
 }
 
-void Estimator::inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1)
+bool Estimator::inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1)
 {
     inputImageCnt++;
     cv::RNG &rng = cv::theRNG();
@@ -323,7 +324,8 @@ void Estimator::inputImage(double t, const cv::Mat &_img, const cv::Mat &_img1)
             printf("process time: %f\n", processTime.toc());
         }
     }
-    
+    // [确定性线程同步] 返回本帧是否 push 进优化器(被 FREQ 门控跳过的帧返回 false)
+    return push_this_frame;
 }
 
 void Estimator::inputIMU(double t, const Vector3d &linearAcceleration, const Vector3d &angularVelocity)
@@ -411,7 +413,7 @@ void Estimator::processMeasurements()
     // 不设则每次运行用系统时间种子 → VIO 非确定性, 同一数据两次运行轨迹不同 → 预建图导航漂移)
     cv::RNG &rng = cv::theRNG();
     rng.state = 42;
-    while (1)
+    while (!stopThread.load())
     {
         //printf("process measurments\n");
         pair<double, map<int, vector<pair<int, Eigen::Matrix<double, 7, 1> > > > > feature;
@@ -428,6 +430,8 @@ void Estimator::processMeasurements()
                 {
                     printf("wait for imu ... \n");
                     if (! MULTIPLE_THREAD)
+                        return;
+                    if (stopThread.load())
                         return;
                     std::chrono::milliseconds dura(5);
                     std::this_thread::sleep_for(dura);
@@ -458,6 +462,9 @@ void Estimator::processMeasurements()
             }
             mProcess.lock();
             processImage(feature.second, feature.first);
+            // [确定性线程同步] 记录本帧已处理完 (在 mProcess 锁内), 供外部
+            // getProcessedPoseInWorldFrame 等待/读取, 消除主线程读 pose 的竞争
+            lastProcessedHeader.store(feature.first);
             prevTime = curTime;
 
             printStatistics(*this, 0);
@@ -1690,6 +1697,36 @@ void Estimator::getPoseInWorldFrame(int index, Eigen::Matrix4d &T)
     T.block<3, 3>(0, 0) = Rs[index];
     T.block<3, 1>(0, 3) = Ps[index];
     mProcess.unlock();
+}
+
+void Estimator::requestStop()
+{
+    stopThread.store(true);
+}
+
+bool Estimator::waitForProcessed(double t, int timeout_ms)
+{
+    int waited = 0;
+    while (lastProcessedHeader.load() < t - 1e-9)
+    {
+        if (stopThread.load())
+            return false;
+        if (waited >= timeout_ms)
+            return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        waited += 2;
+    }
+    return true;
+}
+
+bool Estimator::getProcessedPoseInWorldFrame(double t, Eigen::Matrix4d &T)
+{
+    mProcess.lock();
+    bool ready = lastProcessedHeader.load() >= t - 1e-9;
+    if (ready)
+        getPoseInWorldFrame(T);
+    mProcess.unlock();
+    return ready;
 }
 
 void Estimator::predictPtsInNextFrame()
