@@ -470,9 +470,28 @@ int main(int argc, char **argv)
     fsSettings["pose_graph_save_path"] >> POSE_GRAPH_SAVE_PATH;
     fsSettings["output_path"] >> VINS_RESULT_PATH;
     fsSettings["save_image"] >> DEBUG_IMAGE;
-    LOAD_PARALLEL_THREADS = fsSettings["load_parallel_threads"];   // 地图加载并行线程数上限 (0/未设=默认4), 并行>8时可能锁竞争卡死
+    LOAD_PARALLEL_THREADS = fsSettings["load_parallel_threads"];   // 地图加载并行线程数上限 (0/未设=默认1)
 
-    LOAD_PREVIOUS_POSE_GRAPH = fsSettings["load_previous_pose_graph"];
+    // [建图/导航模式] 统一由 mode 参数控制 (build=建图, nav=加载地图导航)。
+    // 优先读 mode; 未设 mode 时回退到原 load_previous_pose_graph 参数(兼容旧配置)。
+    // 这样一份配置文件用 mode 切换, 无需维护两份仅 load_previous_pose_graph 不同的配置。
+    LOAD_PREVIOUS_POSE_GRAPH = 0;
+    if (!fsSettings["mode"].empty())
+    {
+        std::string mode;
+        fsSettings["mode"] >> mode;
+        if (mode == "nav" || mode == "navigation")
+            LOAD_PREVIOUS_POSE_GRAPH = 1;
+        else if (mode == "build" || mode == "mapping")
+            LOAD_PREVIOUS_POSE_GRAPH = 0;
+        else
+            printf("[MODE] 未知 mode=%s, 默认建图模式\n", mode.c_str());
+        printf("[MODE] 当前模式: %s (load_previous_pose_graph=%d)\n", mode.c_str(), LOAD_PREVIOUS_POSE_GRAPH);
+    }
+    else
+    {
+        LOAD_PREVIOUS_POSE_GRAPH = fsSettings["load_previous_pose_graph"];
+    }
     VINS_RESULT_PATH = VINS_RESULT_PATH + "/vio_loop.csv";
     std::ofstream fout(VINS_RESULT_PATH, std::ios::out);
     fout.close();
