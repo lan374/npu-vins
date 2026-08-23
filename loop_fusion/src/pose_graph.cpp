@@ -371,9 +371,18 @@ int PoseGraph::detectLoop(KeyFrame* keyframe, int frame_index)
         {
             int tmp_index = ret[i].Id;
             auto it = image_pool.find(tmp_index);
+            if (it == image_pool.end() || (it->second).empty())
+                continue;   // 加载阶段跳过 image 的帧不在 pool 中, 跳过可视化
             cv::Mat tmp_image = (it->second).clone();
             putText(tmp_image, "index:  " + to_string(tmp_index) + "loop score:" + to_string(ret[i].Score), cv::Point2f(10, 50), cv::FONT_HERSHEY_SIMPLEX, 0.5, cv::Scalar(255));
-            cv::hconcat(loop_result, tmp_image, loop_result);
+            // 防止 hconcat 崩溃: 首帧直接用 tmp_image 初始化, 后续帧尺寸/类型不一致时跳过
+            if (loop_result.empty()) {
+                loop_result = tmp_image.clone();
+            }
+            else if (tmp_image.size() == loop_result.size() && tmp_image.type() == loop_result.type()) {
+                cv::hconcat(loop_result, tmp_image, loop_result);
+            }
+            // 尺寸或类型不一致的帧跳过可视化(不影响回环检测) 
         }
     }
     // a good match with its nerghbour
