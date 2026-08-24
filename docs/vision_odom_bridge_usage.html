@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NPU-VINS 飞控桥使用说明</title>
+<style>
+  :root { --bg:#f8f9fa; --card:#fff; --border:#dee2e6; --text:#212529; --muted:#6c757d; --accent:#0d6efd; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.6; padding:24px; }
+  .container { max-width:1050px; margin:0 auto; }
+  header { background:linear-gradient(135deg,#198754,#0a58ca); color:#fff; padding:28px 36px; border-radius:12px; margin-bottom:24px; }
+  header h1 { font-size:1.5rem; margin-bottom:8px; }
+  header p { opacity:.92; font-size:.92rem; }
+  h2 { font-size:1.3rem; margin:26px 0 12px; padding-bottom:8px; border-bottom:3px solid var(--accent); }
+  h3 { font-size:1.05rem; margin:16px 0 8px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px 22px; margin-bottom:16px; }
+  table { width:100%; border-collapse:collapse; font-size:.88rem; margin:10px 0; }
+  th,td { border:1px solid var(--border); padding:7px 11px; text-align:left; vertical-align:top; }
+  th { background:#f1f3f5; font-weight:600; white-space:nowrap; }
+  tr:nth-child(even){ background:#f8f9fa; }
+  code { background:#e9ecef; padding:1px 6px; border-radius:4px; font-size:.88em; font-family:"SF Mono",Consolas,monospace; }
+  pre { background:#212529; color:#e9ecef; padding:14px 18px; border-radius:8px; overflow-x:auto; font-size:.82rem; line-height:1.5; margin:10px 0; font-family:"SF Mono",Consolas,monospace; }
+  pre code { background:none; padding:0; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:.7rem; font-weight:600; }
+  .t-green{background:#198754;color:#fff;} .t-blue{background:#0d6efd;color:#fff;} .t-yellow{background:#ffc107;color:#212529;} .t-red{background:#dc3545;color:#fff;}
+  .callout-g { background:#d1e7dd; border:1px solid #198754; border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.9rem; }
+  .callout-y { background:#fff3cd; border:1px solid #ffc107; border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.9rem; }
+  .callout { background:#cfe2ff; border:1px solid var(--accent); border-radius:8px; padding:12px 16px; margin:12px 0; font-size:.9rem; }
+  .footer { text-align:center; color:var(--muted); font-size:.8rem; margin-top:40px; padding-top:16px; border-top:1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>NPU-VINS 飞控桥 (vision_odom_bridge) 使用说明</h1>
+  <p>把 VINS/loop_fusion 视觉定位发 ArduPilot · 3 种消息模式 · 已验证真实飞控 GPS 融合</p>
+</header>
+
+<!-- ============ 1. 概览 ============ -->
+<h2>一、功能概览</h2>
+<div class="card">
+  <p><code>vision_odom_bridge</code> 订阅 VINS/loop_fusion 位姿，转 ENU→NED + 原点偏移，打包 MAVLink 视觉位姿经串口/TCP 发 ArduPilot。<b>不依赖 mavros</b>，boost::asio 直发。</p>
+  <table>
+    <tr><th>消息模式</th><th>MAVLink 消息</th><th>用途</th><th>状态</th></tr>
+    <tr><td><code>vision</code></td><td>VISION_POSITION_ESTIMATE (102)</td><td>局部 NED 视觉位姿，EKF3 VISION 源融合</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
+    <tr><td><code>global</code></td><td>GLOBAL_VISION_POSITION_ESTIMATE (1015)</td><td>全局经纬度视觉位姿</td><td>待验证</td></tr>
+    <tr><td><code>gps</code></td><td>GPS_INPUT (232)</td><td>视觉当 GPS 源（GNSS 拒止替代 GPS）</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ 2. 已验证 ============ -->
+<h2>二、验证结果（真实飞控 ArduPilot 4.4.4）</h2>
+<div class="card callout-g">
+  <b>✅ gps 模式已验证成功：</b>视觉定位作为 GPS 源被真实飞控接受并融合。<br>
+  飞控回传：<code>GLOBAL_POSITION_INT lat=31.230638 lon=121.473838 alt=39.9</code>，<code>GPS fix=3</code>，位置随飞控桥输入变化，EKF3 融合启动。
+</div>
+<div class="card">
+  <h3>关键配置（gps 模式）</h3>
+  <pre><code># 飞控参数 (Mission Planner 或 mavproxy)
+GPS_TYPE = 14   # MAV! 注意: 4.4 枚举 5=NMEA, 14=MAV(GPS_INPUT)
+                # 设 5 飞控不接收 GPS_INPUT (实测)
+EK3_SRC1_POSXY = 3   # GPS 位置源
+EK3_SRC1_VELXY = 3   # GPS 速度源
+
+# 飞控桥 launch
+message: "gps"
+serial_port: "/dev/ttyACM0"   # telem0
+origin_lat: 31.2304           # 建图原点经纬度
+origin_lon: 121.4737
+origin_alt: 10.0</code></pre>
+  <div class="callout-y"><b>GPS_TYPE 是最大坑：</b>ArduPilot 4.4 的 GPS_TYPE 枚举 5=NMEA、14=MAV。设成 5 会期待真实 NMEA GPS 接收机，不收 GPS_INPUT；必须设 <b>14</b>。</div>
+</div>
+
+<!-- ============ 3. 使用 ============ -->
+<h2>三、使用方式</h2>
+<div class="card">
+  <h3>3.1 启动</h3>
+  <pre><code># 启动飞控桥 (vision 模式)
+roslaunch vision_odom_bridge vision_odom_bridge.launch
+
+# 或直接指定消息模式
+rosrun vision_odom_bridge vision_odom_bridge_node \
+  _odom_topic:=/loop_fusion/odometry_rect \
+  _serial_port:=/dev/ttyACM0 _baud:=57600 _message:=gps \
+  _origin_lat:=31.2304 _origin_lon:=121.4737 _origin_alt:=10.0
+
+# SITL 连接 (TCP)
+rosrun vision_odom_bridge vision_odom_bridge_node \
+  _serial_port:=tcp:127.0.0.1:5762 _message:=vision</code></pre>
+</div>
+
+<!-- ============ 4. 坐标转换 ============ -->
+<h2>四、坐标转换（ENU→NED）</h2>
+<div class="card">
+  <pre><code>VINS world (ENU: x东 y北 z上) → 消息期望的 NED (x北 y东 z下)
+
+位置: P_ned = [y_enu, x_enu, -z_enu] + 原点偏移(origin_x/y/z)
+姿态: roll/pitch 保留 (重力对齐后物理真实)
+      yaw = yaw_enu + yaw_offset (VINS起始机头→NED北向 的偏角, 建图时标定)
+
+gps 模式额外: NED 米 → 经纬度 (origin_lat/lon + 米/度换算)
+alt = origin_alt - P_ned.z (MSL)</code></pre>
+  <p><b>yaw_offset 标定：</b>起飞时机头指北→0，指东→90，指南→180，指西→-90。</p>
+</div>
+
+<!-- ============ 5. 参数 ============ -->
+<h2>五、参数表</h2>
+<div class="card">
+  <table>
+    <tr><th>参数</th><th>默认</th><th>说明</th></tr>
+    <tr><td><code>odom_topic</code></td><td>/loop_fusion/odometry_rect</td><td>位姿源（回环修正后，导航用）</td></tr>
+    <tr><td><code>serial_port</code></td><td>/dev/ttyACM0</td><td>串口；<code>tcp:127.0.0.1:5762</code> 连 SITL</td></tr>
+    <tr><td><code>baud</code></td><td>57600</td><td>串口波特率（telem0 默认）</td></tr>
+    <tr><td><code>message</code></td><td>vision</td><td>vision/global/gps 三模式</td></tr>
+    <tr><td><code>origin_x/y/z</code></td><td>0</td><td>建图固定 NED 原点（VIO 系 ENU）</td></tr>
+    <tr><td><code>origin_lat/lon/alt</code></td><td>0</td><td>原点经纬度（global/gps 用，建图时记录）</td></tr>
+    <tr><td><code>yaw_offset</code></td><td>0</td><td>VINS 起始机头→NED 北向偏角（度）</td></tr>
+    <tr><td><code>pos_variance</code></td><td>0.05</td><td>位置协方差（m²）</td></tr>
+    <tr><td><code>att_variance</code></td><td>0.01</td><td>姿态协方差（rad²）</td></tr>
+    <tr><td><code>sys_id/comp_id</code></td><td>1/1</td><td>MAVLink 系统/组件 ID</td></tr>
+  </table>
+</div>
+
+<!-- ============ 6. 待办 ============ -->
+<h2>六、待验证</h2>
+<div class="card">
+  <table>
+    <tr><th>模式</th><th>验证内容</th><th>飞控需配置</th><th>状态</th></tr>
+    <tr><td><code>vision</code> (102)</td><td>EKF3 VISION 源融合局部 NED 位姿</td><td>EK3_SRC1_POSXY/VELXY = 6 (Vision)</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
+    <tr><td><code>global</code> (1015)</td><td>全局经纬度视觉位姿</td><td>EK3_SRC1_* = GPS 或 Vision</td><td>待验证</td></tr>
+  </table>
+</div>
+
+<div class="footer">NPU-VINS 飞控桥使用说明 v1.0 · 更新 2026-08-24</div>
+</div>
+</body>
+</html>

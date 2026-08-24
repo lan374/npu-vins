@@ -186,6 +186,9 @@ private:
         else if (message_ == "gps")
         {
             // 232 GPS_INPUT: 把视觉定位当 GPS 源发给飞控 (GNSS 拒止时替代 GPS)
+            // 关键: 飞控需设 GPS_TYPE=14 (MAV) 才接收 GPS_INPUT!
+            //   ArduPilot 4.4 枚举: 5=NMEA, 14=MAV (GPS_INPUT). 设 5 飞控不接收.
+            //   实测: GPS_TYPE=14 后, 飞控 GLOBAL_POSITION_INT 反映视觉位置, GPS fix=3, EKF3 融合.
             // EKF3 配置 EK3_SRC1_* = GPS 即可融合 (与真实 GPS 同路径)
             // lat/lon: int32 度*1e7; alt: MSL 米; 速度 NED m/s
             double dlat = P_ned.x() / 111320.0;   // 北向米 -> 纬度增量

@@ -1,11 +1,22 @@
 <launch>
   <!-- 飞控桥: 把 VINS/loop_fusion 位姿转 MAVLink 发 ArduPilot
-       实机: ttyACM0 (USB转TypeC接telem0); SITL 也可用串口
-       消息: vision=102(局部NED验证融合) 或 global=1015(经纬度) -->
+       实机: /dev/ttyACM0 (USB转TypeC接telem0, SERIAL0_BAUD 需与飞控一致)
+       SITL: tcp:127.0.0.1:5762 (SERIAL1)
+
+       消息模式 (message):
+         vision  = VISION_POSITION_ESTIMATE (102, 局部NED, 验证 EKF3 视觉源融合)
+         global  = GLOBAL_VISION_POSITION_ESTIMATE (1015, 全局经纬度)
+         gps     = GPS_INPUT (232, 把视觉当 GPS 源发飞控, GNSS 拒止替代 GPS)
+
+       注意 (gps 模式):
+         飞控需设 GPS_TYPE=14 (MAV) 才会接收 GPS_INPUT!
+         ArduPilot 4.4 枚举: 5=NMEA, 14=MAV (GPS_INPUT). 设错则飞控不接收.
+         验证: 设置 GPS_TYPE=14 后, 飞控 GLOBAL_POSITION_INT 反映视觉位置, GPS fix=3.
+       -->
   <node pkg="vision_odom_bridge" type="vision_odom_bridge_node" name="vision_odom_bridge" output="screen">
     <!-- 位姿源: 回环修正后(导航用) / 纯VIO -->
     <param name="odom_topic" value="/loop_fusion/odometry_rect"/>
-    <!-- 串口 -->
+    <!-- 串口 (或 tcp:127.0.0.1:5762 连 SITL) -->
     <param name="serial_port" value="/dev/ttyACM0"/>
     <param name="baud" value="57600"/>
     <!-- 消息: vision(102局部NED) / global(1015全局经纬度) / gps(232 GPS_INPUT当GPS源) -->
@@ -14,10 +25,13 @@
     <param name="origin_x" value="0.0"/>
     <param name="origin_y" value="0.0"/>
     <param name="origin_z" value="0.0"/>
-    <!-- 经纬度原点 (global 消息用, 建图时记录) -->
+    <!-- 经纬度原点 (global/gps 消息用, 建图时用 GPS 接收机记录起飞点经纬度) -->
     <param name="origin_lat" value="0.0"/>
     <param name="origin_lon" value="0.0"/>
     <param name="origin_alt" value="0.0"/>
+    <!-- yaw 偏移(度): VINS world yaw=0 起始机头方向 相对 NED 北向 偏角.
+         建图时标定: 起飞时机头指北→0, 指东→90, 指南→180, 指西→-90 -->
+    <param name="yaw_offset" value="0.0"/>
     <!-- 协方差 -->
     <param name="pos_variance" value="0.05"/>
     <param name="att_variance" value="0.01"/>
