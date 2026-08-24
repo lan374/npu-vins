@@ -16,6 +16,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <string>
+#include <memory>
 
 // MAVLink (pymavlink mavgen 生成, v2.0, common 方言含 ardupilot 所需消息)
 #include <mavlink/common/mavlink.h>
@@ -74,17 +75,34 @@ public:
         pnh_.param<int>("sys_id", sys_id_, 1);
         pnh_.param<int>("comp_id", comp_id_, 1);   // MAV_COMP_ID_VISUAL_INERTIAL_ODOMETRY
 
-        // ---- 串口 ----
+        // ---- 通信 (串口 或 TCP, serial_port 以 tcp: 开头则用 TCP) ----
+        // 例: /dev/ttyACM0 (串口实机/SITL串口), tcp:127.0.0.1:5762 (SITL SERIAL1)
+        use_tcp_ = (serial_port_.find("tcp:") == 0);
         try {
-            serial_.open(serial_port_);
-            serial_.set_option(boost::asio::serial_port_base::baud_rate(baud_));
-            serial_.set_option(boost::asio::serial_port_base::character_size(8));
-            serial_.set_option(boost::asio::serial_port_base::parity(boost::asio::serial_port_base::parity::none));
-            serial_.set_option(boost::asio::serial_port_base::stop_bits(boost::asio::serial_port_base::stop_bits::one));
-            serial_.set_option(boost::asio::serial_port_base::flow_control(boost::asio::serial_port_base::flow_control::none));
-            ROS_INFO("[FC_BRIDGE] 串口打开: %s @ %d baud", serial_port_.c_str(), baud_);
+            if (use_tcp_)
+            {
+                // tcp:ip:port
+                std::string addr = serial_port_.substr(4);
+                size_t colon = addr.rfind(':');
+                std::string ip = addr.substr(0, colon);
+                std::string port = addr.substr(colon + 1);
+                tcp_sock_.reset(new boost::asio::ip::tcp::socket(io_));
+                boost::asio::ip::tcp::resolver resolver(io_);
+                boost::asio::connect(*tcp_sock_, resolver.resolve(ip, port));
+                ROS_INFO("[FC_BRIDGE] TCP 连接: %s:%s", ip.c_str(), port.c_str());
+            }
+            else
+            {
+                serial_.open(serial_port_);
+                serial_.set_option(boost::asio::serial_port_base::baud_rate(baud_));
+                serial_.set_option(boost::asio::serial_port_base::character_size(8));
+                serial_.set_option(boost::asio::serial_port_base::parity(boost::asio::serial_port_base::parity::none));
+                serial_.set_option(boost::asio::serial_port_base::stop_bits(boost::asio::serial_port_base::stop_bits::one));
+                serial_.set_option(boost::asio::serial_port_base::flow_control(boost::asio::serial_port_base::flow_control::none));
+                ROS_INFO("[FC_BRIDGE] 串口打开: %s @ %d baud", serial_port_.c_str(), baud_);
+            }
         } catch (const std::exception& e) {
-            ROS_ERROR("[FC_BRIDGE] 打开串口 %s 失败: %s (检查 ttyACM0 权限/是否被占用)", serial_port_.c_str(), e.what());
+            ROS_ERROR("[FC_BRIDGE] 打开 %s 失败: %s (检查设备权限/是否被占用/端口)", serial_port_.c_str(), e.what());
             serial_open_ = false;
         }
 
@@ -97,6 +115,7 @@ public:
     ~VisionOdomBridge()
     {
         if (serial_.is_open()) serial_.close();
+        if (tcp_sock_ && tcp_sock_->is_open()) tcp_sock_->close();
     }
 
 private:
@@ -214,13 +233,16 @@ private:
                 (float)roll, (float)pitch, (float)yaw, cov, 0);
         }
 
-        // 写串口 (同步写, MAVLink v2 帧)
+        // 写 (串口或 TCP)
         uint8_t buf[MAVLINK_MAX_PACKET_LEN];
         uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
         try {
-            boost::asio::write(serial_, boost::asio::buffer(buf, len));
+            if (use_tcp_)
+                boost::asio::write(*tcp_sock_, boost::asio::buffer(buf, len));
+            else
+                boost::asio::write(serial_, boost::asio::buffer(buf, len));
         } catch (const std::exception& e) {
-            ROS_WARN_THROTTLE(5, "[FC_BRIDGE] 串口写失败: %s", e.what());
+            ROS_WARN_THROTTLE(5, "[FC_BRIDGE] 写失败: %s", e.what());
         }
 
         // 调试日志 (限频)
@@ -237,6 +259,8 @@ private:
     boost::asio::io_service io_;
     boost::asio::serial_port serial_;
     bool serial_open_ = true;
+    bool use_tcp_ = false;
+    std::unique_ptr<boost::asio::ip::tcp::socket> tcp_sock_;
     ros::Subscriber sub_odom_;
 
     std::string odom_topic_, serial_port_, message_;
