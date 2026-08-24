@@ -1,0 +1,3 @@
+# 编译产物
+tools/fc_param
+*.o
