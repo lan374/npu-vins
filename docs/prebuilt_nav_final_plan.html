@@ -152,7 +152,7 @@
 
 <header>
   <h1>GNSS 拒止环境预建图导航系统 — 定稿方案</h1>
-  <p>Orin Nano Super · VINS-Fusion · ArduPilot EKF3 · DeepStream-YOLO | 文档版本 v1.0</p>
+  <p>Orin Nano Super · VINS-Fusion · ArduPilot EKF3 · DeepStream-YOLO | 文档版本 v1.1</p>
   <p class="tag">场景: 30m 低空 · 18m/s · 跑道视觉退化 · GNSS 拒止 · 算力有限(Orin Nano Super 8GB)</p>
 </header>
 
@@ -224,9 +224,9 @@
     <tr><td>1</td><td>飞控型号</td><td>ArduPilot</td><td>用户确认</td></tr>
     <tr><td>2</td><td>数据流方向</td><td>定位→飞控</td><td>机载把 VIO/融合位姿发给飞控做位置控制</td></tr>
     <tr><td>3</td><td>飞控位姿源</td><td><code>/loop_fusion/odometry_rect</code></td><td>回环修正后最准</td></tr>
-    <tr><td>4</td><td>MAVLink 消息</td><td><b>VISUAL_ODOMETRY</b></td><td>含姿态+速度+协方差, EKF3 支持长延迟补偿</td></tr>
+    <tr><td>4</td><td>MAVLink 消息</td><td><b>三模式: vision(102)/gps(232)/global(101)</b></td><td>均真实飞控验证; gps 模式(EKF3 把视觉当 GPS 源)拒止场景最直接, 推荐</td></tr>
     <tr><td>5</td><td>ROS 策略</td><td><b>保留 ROS 作数据管道, 脱离 mavros</b></td><td>ROS 不影响 VINS 速率(实测), 去 mavros 减轻负载</td></tr>
-    <tr><td>6</td><td>飞控通信</td><td>自写飞控桥节点 + boost::asio 串口直发</td><td>不依赖 mavros, 轻量</td></tr>
+    <tr><td>6</td><td>飞控通信</td><td><b>已实现:</b> 自写飞控桥 + boost::asio 串口/TCP 直发</td><td>不依赖 mavros, 轻量; 三模式真实飞控融合验证成功</td></tr>
     <tr><td>7</td><td>NED 原点</td><td><b>建图固定原点</b></td><td>建图时记录跑道起点VIO坐标+经纬度, 统一导航/飞控/YOLO</td></tr>
     <tr><td>8</td><td>YOLO 推理分辨率</td><td><b>1080p 原分辨率</b></td><td>用户已定(需实测30fps, 兜底量化/降采样)</td></tr>
     <tr><td>9</td><td>VINS 分辨率</td><td><b>预留降采样参数(默认640)</b></td><td>需实测, 保 VIO 20Hz 预算</td></tr>
@@ -283,35 +283,39 @@
 </div>
 
 <!-- ======================= 5. 飞控桥接口 ======================= -->
-<h2>五、飞控桥节点接口定义（拟新增）</h2>
+<h2>五、飞控桥节点接口定义 <span class="badge b-green">已实现 ✅</span></h2>
 
 <div class="card">
   <h3>5.1 节点: <code>vision_odom_bridge</code></h3>
   <table>
     <tr><th>项</th><th>定义</th></tr>
     <tr><td>订阅</td><td><code>/loop_fusion/odometry_rect</code> (nav_msgs/Odometry, ENU)</td></tr>
-    <tr><td>输出</td><td>MAVLink <code>VISUAL_ODOMETRY</code> → 串口 /dev/ttyTHS1 @921600</td></tr>
+    <tr><td>输出</td><td>MAVLink 视觉位姿 → 串口 /dev/ttyACM0 @57600 / TCP(tcp:127.0.0.1:5762 SITL)，boost::asio 直发，不依赖 mavros</td></tr>
+    <tr><td>消息模式</td><td><code>vision</code>=VISION_POSITION_ESTIMATE(102) / <code>gps</code>=GPS_INPUT(232) / <code>global</code>=GLOBAL_VISION_POSITION_ESTIMATE(101, ECEF米制)</td></tr>
     <tr><td>转换</td><td>ENU→NED + 建图固定原点偏移</td></tr>
-    <tr><td>依赖</td><td>MAVLink C++ 库、boost::asio、Eigen、ROS</td></tr>
+    <tr><td>验证</td><td><b>三种模式均真实飞控(ArduPilot 4.4.4)融合验证成功</b></td></tr>
+    <tr><td>附加</td><td>断线监控(odom_timeout) + <code>/vision_odom_bridge/status</code> 状态话题 + <code>tools/fc_param.cpp</code> 飞控参数读写</td></tr>
   </table>
   <h3>5.2 参数</h3>
   <pre><code># config / parameter server
 odom_topic:  "/loop_fusion/odometry_rect"   # 位姿源(已定)
-serial_port: "/dev/ttyTHS1"
-baud:        921600
+serial_port: "/dev/ttyACM0"                  # 实机 telem0; tcp:127.0.0.1:5762=SITL
+baud:        57600
+message:     "vision"                        # vision/global/gps 三模式
 # NED 原点(建图固定): VIO 系下的原点 + 经纬度
-origin_vio:   [0, 0, 0]     # 建图记录
-origin_latlon:[lat, lon, alt]  # 跑道起点
+origin_x/y/z:  [0, 0, 0]     # 建图记录(VIO系ENU)
+origin_lat/lon/alt: [lat, lon, alt]  # 跑道起点, 实机建图时记录(当前默认0)
+yaw_offset:   0               # VINS 起始机头→NED 北向偏角(建图时标定)
 pos_variance: 0.05          # 位置协方差 m² (EKF3 用)
-yaw_variance: 0.01          # 偏航协方差 rad²
+att_variance: 0.01          # 姿态协方差 rad²
 </code></pre>
   <h3>5.3 核心流程 onOdom()</h3>
   <ol>
     <li>读 odometry_rect: pose(位置+四元数ENU) + twist(线速度ENU)</li>
     <li>ENU→NED: 位置 [y,x,-z], 姿态左乘 R_enu2ned, 速度 [vy,vx,-vz]</li>
     <li>加原点偏移: P_ned_world = P_ned + origin</li>
-    <li>打包 VISUAL_ODOMETRY (msg id 66): time_usec, position(3), quaternion(4), velocity(3), pos_cov, vel_cov</li>
-    <li>boost::asio 串口异步写 MAVLink 帧</li>
+    <li>打包 MAVLink 视觉位姿 (vision/gps/global 按 message 参数选): position(3), quaternion(4), pos_cov, att_cov</li>
+    <li>boost::asio 串口/TCP 异步写 MAVLink 帧</li>
   </ol>
 </div>
 
@@ -430,11 +434,19 @@ yaw_variance: 0.01          # 偏航协方差 rad²
 </div>
 
 <!-- ======================= 10. 已完成的代码改动 ======================= -->
-<h2>十、已完成的代码改动（本轮提交）</h2>
+<h2>十、已完成的代码改动</h2>
 
 <div class="card">
   <table>
     <tr><th>提交</th><th>内容</th></tr>
+    <tr><td><code>b56b089</code></td><td>审查修复: ORB 恢复边界/去重 + 地图加载 fscanf 校验 + 参数 clamp (2轮审查)</td></tr>
+    <tr><td><code>7b77bac</code></td><td>GPS 对齐 histPose 累积修复 + scale 阈值防误校正 (实测验证)</td></tr>
+    <tr><td><code>0f386ae</code></td><td>审查修复: 死锁/GPS scale方向/TCP不发送/内存增长</td></tr>
+    <tr><td><code>e19d6c2</code></td><td>global(1015→101) 消息修正为 ECEF 米制坐标</td></tr>
+    <tr><td><code>422a8cc</code></td><td>global 真实飞控验证成功 + README</td></tr>
+    <tr><td><code>8b363fe</code></td><td>参数核对脚本 scripts/check_params.py + 参数表 origin 拆分</td></tr>
+    <tr><td><code>1144207</code></td><td>参数表 H 章节(设备基础配置) 全覆盖 60 参数</td></tr>
+    <tr><td><code>2825402</code></td><td>mode 参数改全局声明(风格统一)</td></tr>
     <tr><td><code>ce89251</code></td><td>初始化诊断日志 INIT_DIAG/INIT_FAIL (scale/g 方向可见)</td></tr>
     <tr><td><code>48cd019</code></td><td>方案A: GPS 锚定 scale (建图阶段校正弱激励下解错的 VIO 尺度)</td></tr>
     <tr><td><code>d74d339</code></td><td>方案B: scale 稳健化诊断 (IMU variation 值可见)</td></tr>
@@ -446,11 +458,12 @@ yaw_variance: 0.01          # 偏航协方差 rad²
     <tr><td><code>80c581d</code></td><td>确定性线程同步 (离线评测逐帧等待 process 线程)</td></tr>
     <tr><td><code>7fa889f</code></td><td>save_trigger topic 触发保存地图</td></tr>
     <tr><td><code>b9cf5e3</code></td><td>根治多线程 VIO 非确定性 (Ceres OpenMP + RNG)</td></tr>
+    <tr><td><code>vision_odom_bridge</code></td><td>飞控桥: 三消息模式(vision/gps/global) + 断线监控 + fc_param 工具, 真实飞控验证成功</td></tr>
   </table>
 </div>
 
 <div class="footer">
-  VINS-Fusion 预建图导航系统 · 定稿方案 v1.0 · 生成日期 2026-08-23
+  VINS-Fusion 预建图导航系统 · 定稿方案 v1.1 · 更新于 2026-08-24
 </div>
 
 </div>

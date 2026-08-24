@@ -86,7 +86,7 @@
 
 <header>
   <h1>NPU-VINS 项目 — 下一步工作清单</h1>
-  <p>GNSS 拒止预建图导航 · Orin Nano Super · VINS-Fusion · ArduPilot · DeepStream-YOLO | 更新 2026-08-23</p>
+  <p>GNSS 拒止预建图导航 · Orin Nano Super · VINS-Fusion · ArduPilot · DeepStream-YOLO | 更新 2026-08-24</p>
 </header>
 
 <!-- ============ 状态总览 ============ -->
@@ -94,15 +94,18 @@
 <div class="card">
   <div class="status-bar">
     <div class="stat"><div class="num">✅</div><div class="lbl">代码已推 GitHub</div></div>
-    <div class="stat"><div class="num">55</div><div class="lbl">main 提交</div></div>
-    <div class="stat"><div class="num">580</div><div class="lbl">远程文件</div></div>
+    <div class="stat"><div class="num">57</div><div class="lbl">main 提交</div></div>
     <div class="stat"><div class="num">0</div><div class="lbl">本机路径残留</div></div>
   </div>
   <table>
     <tr><th>已完成</th><th>说明</th></tr>
     <tr><td class="check">✓</td><td>VINS 确定性修复、地图加载优化、回环/导航稳定性</td></tr>
     <tr><td class="check">✓</td><td>建图/导航 mode 切换 + 初始化诊断(INIT_DIAG) + GPS 锚定 scale(方案A/B/C)</td></tr>
-    <tr><td class="check">✓</td><td>定稿方案文档 <code>docs/prebuilt_nav_final_plan.html</code></td></tr>
+    <tr><td class="check">✓</td><td><b>飞控桥 <code>vision_odom_bridge</code> 三模式(vision/gps/global) 真实飞控融合验证成功</b> + 断线监控/降级</td></tr>
+    <tr><td class="check">✓</td><td>GPS 锚定 scale 用 UZH 数据集实测: 正常场景不误伤(226m), 极端膨胀不误校正, 修复方向bug/阈值/histPose累积</td></tr>
+    <tr><td class="check">✓</td><td>两轮代码审查修复: 死锁/并发/GPS scale方向/TCP不发送/内存增长/ORB恢复/地图加载fscanf/参数边界(共19项)</td></tr>
+    <tr><td class="check">✓</td><td>参数表 A-H 章节全覆盖(77参数) + 核对脚本 <code>scripts/check_params.py</code></td></tr>
+    <tr><td class="check">✓</td><td>定稿方案文档 <code>docs/prebuilt_nav_final_plan.html</code> + 飞控桥说明 <code>docs/vision_odom_bridge_usage.html</code></td></tr>
     <tr><td class="check">✓</td><td>GitHub 公开仓库 <code>lan374/npu-vins</code></td></tr>
   </table>
 </div>
@@ -139,22 +142,30 @@
 <h2>三、主线开发（按顺序）</h2>
 
 <div class="card">
-  <h3>3.1 飞控桥节点 <code>vision_odom_bridge</code> <span class="badge b-blue">新增开发</span></h3>
+  <h3>3.1 飞控桥节点 <code>vision_odom_bridge</code> <span class="badge b-green">已完成 ✅</span></h3>
   <table>
     <tr><th>项</th><th>内容</th></tr>
-    <tr><td>功能</td><td>订阅 <code>/loop_fusion/odometry_rect</code> → ENU→NED + 建图原点偏移 → 打包 <code>VISUAL_ODOMETRY</code> → 串口直发 ArduPilot</td></tr>
-    <tr><td>依赖</td><td>MAVLink C++ 库、boost::asio、Eigen、ROS（不用 mavros）</td></tr>
-    <tr><td>参数</td><td>串口 /dev/ttyTHS1 @921600、NED 原点、位置/偏航协方差</td></tr>
-    <tr><td>验证</td><td>用 ArduPilot SITL 模拟器验证 VISUAL_ODOMETRY 融合</td></tr>
+    <tr><td>功能</td><td>订阅 <code>/loop_fusion/odometry_rect</code> → ENU→NED + 建图原点偏移 → 打包 MAVLink 视觉位姿 → 串口/TCP 直发 ArduPilot（不依赖 mavros，boost::asio）</td></tr>
+    <tr><td>消息模式</td><td><code>vision</code>=VISION_POSITION_ESTIMATE(102) / <code>gps</code>=GPS_INPUT(232) / <code>global</code>=GLOBAL_VISION_POSITION_ESTIMATE(101, ECEF米制)</td></tr>
+    <tr><td>验证</td><td><b>三种模式均真实飞控(ArduPilot 4.4.4, ttyACM0@57600)融合验证成功</b>；GPS 模式飞控回传 lat/lon/alt + fix=3 + EKF3 融合启动</td></tr>
+    <tr><td>断线/降级</td><td>odom_timeout/stat_interval 监控 + <code>/vision_odom_bridge/status</code> 状态话题（NO_VIO_INPUT 告警），已落地</td></tr>
+    <tr><td>工具</td><td><code>tools/fc_param.cpp</code> 飞控参数读写工具（绕 pymavlink 兼容问题）</td></tr>
   </table>
+  <div class="callout">
+    <b>飞控关键参数坑：</b>ArduPilot 4.4 的 <code>GPS_TYPE</code> 枚举 <b>5=NMEA、14=MAV</b>——设 5 飞控不收 GPS_INPUT，必须设 14；<code>EK3_SRC1_POSXY/VELXY=6</code>(Vision) 或 <code>3</code>(GPS)。
+  </div>
+  <div class="callout-yellow">
+    <b>遗留：</b>SITL 串口测试用 tcp:127.0.0.1:5762（与实机一致）；<code>yaw_offset</code>（VINS 起始机头→NED 北向偏角）需实机建图时标定。
+  </div>
 </div>
 
 <div class="card">
-  <h3>3.2 建图固定 NED 原点 <span class="badge b-blue">新增开发</span></h3>
+  <h3>3.2 建图固定 NED 原点 <span class="badge b-yellow">参数接口已留, 待实机填值</span></h3>
   <table>
     <tr><th>项</th><th>内容</th></tr>
     <tr><td>功能</td><td>建图时记录跑道起点 VIO 坐标 + 该点经纬度，存地图；导航/飞控/YOLO 统一对齐</td></tr>
-    <tr><td>接口</td><td>地图文件新增原点字段；飞控桥/YOLO 读取该原点</td></tr>
+    <tr><td>接口</td><td>飞控桥参数 <code>origin_x/y/z</code>(VIO系ENU) + <code>origin_lat/lon/alt</code>(原点经纬度) 已就绪</td></tr>
+    <tr><td>待办</td><td><b>实机建图时记录跑道起点真实 GPS 经纬度填入 origin_lat/lon</b>（当前默认0）</td></tr>
     <tr><td>影响</td><td>飞控 EKF3 融合稳定 + YOLO 经纬度正确</td></tr>
   </table>
 </div>
@@ -197,11 +208,11 @@
 </div>
 
 <div class="card">
-  <h3>4.3 失效/降级策略 <span class="badge b-red">必须</span></h3>
+  <h3>4.3 失效/降级策略 <span class="badge b-yellow">飞控桥侧已落地, 实机 EKF3 参数待标</span></h3>
   <table>
-    <tr><td>VIO 发散/相机/IMU 掉线</td><td>飞控桥保持最后位姿? 切换飞控内置传感器? 需定义安全行为</td></tr>
-    <tr><td>GNSS 拒止→vision</td><td>飞控 EKF3 自动从 GPS 切到视觉融合(EK3_SRC1_* 配置)</td></tr>
-    <tr><td>EKF3 参数</td><td>EK3_SRC1_POSXY/VELXY/POSZ/YAW=vision, EKF3_vision_delay 校准</td></tr>
+    <tr><td>VIO 发散/掉线</td><td><b>已落地：</b>飞控桥 odom_timeout 监控 + status 告警；<b>待定义：</b>超时后是否保持最后位姿/切换飞控内置传感器</td></tr>
+    <tr><td>GNSS 拒止→vision</td><td><b>已实测：</b>gps 模式视觉当 GPS 源被 EKF3 接受(fix=3)；<b>待实机：</b>EK3_SRC1_* 切换策略 + EKF3_vision_delay 校准</td></tr>
+    <tr><td>EKF3 参数</td><td>EK3_SRC1_POSXY/VELXY/POSZ/YAW=vision, EKF3_vision_delay 校准（SITL 已验证 GPS_TYPE=14 必需）</td></tr>
   </table>
 </div>
 
@@ -214,14 +225,44 @@
   </table>
 </div>
 
+<!-- ============ 代码审查修复 ============ -->
+<h2>五、代码审查与修复记录（2026-08-24 两轮）</h2>
+<div class="card">
+  <table>
+    <tr><th>类别</th><th>问题</th><th>修复</th></tr>
+    <tr><td rowspan="4">并发/死锁</td><td><code>getPoseInWorldFrame</code> 未加锁 → 多线程读竞争</td><td>加 mProcess 锁</td></tr>
+    <tr><td><code>predictPtsInNextFrame</code> 持锁内二次 lock 死锁(MT=0 必现)</td><td>改内部直接读 Rs/Ps</td></tr>
+    <tr><td><code>getProcessedPoseInWorldFrame</code> 嵌套 lock 死锁</td><td>改内部直接读</td></tr>
+    <tr><td>Ceres OpenMP 浮点约简非确定 → 建图/导航不一致</td><td>omp_set_num_threads(1) + RNG seed</td></tr>
+    <tr><td rowspan="3">GPS 锚定 scale</td><td>校正方向反(Ps/=s_use 应 *=)</td><td>修正方向</td></tr>
+    <tr><td>未对齐前把原始 ECEF 当绝对先验加优化</td><td>仅 gps_aligned 后加</td></tr>
+    <tr><td>histPose 只含滑窗10点 → span积累不足 GPS对齐永不触发；s_disp 失真误触发校正(0.0007→轨迹61457m)</td><td>histPose 累积最新帧 + s/s_disp 双异常才校正 + 范围[0.02,50]</td></tr>
+    <tr><td rowspan="4">飞控桥</td><td>TCP 模式 is_open() 恒 false 永不发送</td><td>按 use_tcp_ 区分 socket/serial</td></tr>
+    <tr><td>histPose/gpsBuffer 内存无界增长</td><td>gps_aligned 后停记 + 边扫边删</td></tr>
+    <tr><td>global 消息填经纬度(应 ECEF 米制)</td><td>修正字段</td></tr>
+    <tr><td>断线无监控</td><td>odom_timeout/stat_interval + status 话题</td></tr>
+    <tr><td rowspan="4">ORB 恢复</td><td>LK_ORB_MIN_FAIL<1 → ROI 负尺寸崩溃</td><td>参数 clamp + bbox 退化守卫</td></tr>
+    <tr><td>LK_HOMOGRAPHY_SUB=0 除零</td><td>clamp≥1</td></tr>
+    <tr><td>恢复点重复(单 trainIdx 被多失败点匹配)</td><td>MIN_DIST 去重</td></tr>
+    <tr><td>ORB 参数无边界校验</td><td>nlevels/scale/refine_win/fast_threshold clamp</td></tr>
+    <tr><td rowspan="3">地图加载</td><td>元数据 fscanf 部分转换仍 push 垃圾帧</td><td>==26 严格校验</td></tr>
+    <tr><td>keypoints fscanf 用未初始化坐标</td><td>==4 校验 + break</td></tr>
+    <tr><td>DEBUG_IMAGE 空 Mat imwrite</td><td>判空</td></tr>
+    <tr><td>其他</td><td>ceres_num_threads<1 / detect_scale<=0 / nav模式 vio_loop.csv 覆盖建图趟</td><td>clamp + 加 _nav 后缀</td></tr>
+  </table>
+  <div class="callout">
+    <b>GPS 锚定 scale 实测结论：</b>极端弱激励(freq=15, 膨胀17.7×)下 VIO 轨迹已严重变形, 位移比/Umeyama 失真——GPS 锚定不可靠, 属已知局限, 不应强行校正; 对正常场景(freq=20)不误伤(226m 正常)。GPS 锚定的有效场景是<b>温和膨胀</b>。
+  </div>
+</div>
+
 <!-- ============ 收尾事项 ============ -->
-<h2>五、收尾事项</h2>
+<h2>六、收尾事项</h2>
 <div class="card">
   <table>
     <tr><th>项</th><th>内容</th><th>优先级</th></tr>
     <tr><td>Git LFS</td><td><code>brief_k10L6.bin</code>(57MB) 超 50MB 推荐值；当前能推，仓库变大后可考虑 LFS</td><td><span class="badge b-gray">低</span></td></tr>
-    <tr><td>README 完善</td><td>保留现有，可后续补充场景/使用说明</td><td><span class="badge b-gray">低</span></td></tr>
-    <tr><td>其他分支</td><td>nav-determinism / optim-gravity 等 7 个分支未推送，可按需推</td><td><span class="badge b-gray">按需</span></td></tr>
+    <tr><td>README 完善</td><td>保留现有，可后续补充场景/使用说明/飞控桥示例</td><td><span class="badge b-gray">低</span></td></tr>
+    <tr><td>其他分支</td><td>optim-pgload / optimization/20260820 等分支，可按需推</td><td><span class="badge b-gray">按需</span></td></tr>
   </table>
 </div>
 
@@ -229,22 +270,22 @@
 <h2>六、推荐实施顺序（时间线）</h2>
 <div class="card">
   <table>
-    <tr><th>阶段</th><th>内容</th><th>验证目标</th><th>前置</th></tr>
-    <tr><td><b>阶段0</b></td><td>两个决定性实测(Orin VINS负载 + YOLO@1080p)</td><td>20Hz + 30fps 达标</td><td>-</td></tr>
-    <tr><td><b>阶段1</b></td><td>飞控桥节点 + ArduPilot SITL 验证</td><td>VISUAL_ODOMETRY 融合稳定</td><td>阶段0</td></tr>
-    <tr><td><b>阶段2</b></td><td>建图固定 NED 原点 + 坐标系对齐</td><td>飞控融合稳定 + 经纬度正确</td><td>阶段1</td></tr>
-    <tr><td><b>阶段3</b></td><td>DeepStream 分发 + VINS 接入</td><td>同一相机双消费者, VINS 帧率无损</td><td>阶段0</td></tr>
-    <tr><td><b>阶段4</b></td><td>实机标定 + 时间同步 + 失效策略</td><td>实机安全可用</td><td>阶段1-3</td></tr>
-    <tr><td><b>阶段5</b></td><td>全链路实机: 建图→导航→飞控→YOLO</td><td>全流程稳定</td><td>全部</td></tr>
+    <tr><th>阶段</th><th>内容</th><th>验证目标</th><th>状态</th></tr>
+    <tr><td><b>阶段0</b></td><td>两个决定性实测(Orin VINS负载 + YOLO@1080p)</td><td>20Hz + 30fps 达标</td><td><span class="badge b-red">待做</span></td></tr>
+    <tr><td><b>阶段1</b></td><td>飞控桥节点 + ArduPilot 验证</td><td>VISUAL_ODOMETRY 融合稳定</td><td><span class="badge b-green">已完成 ✅</span>（真实飞控三模式）</td></tr>
+    <tr><td><b>阶段2</b></td><td>建图固定 NED 原点 + 坐标系对齐</td><td>飞控融合稳定 + 经纬度正确</td><td><span class="badge b-yellow">参数已留</span>（待实机填经纬度）</td></tr>
+    <tr><td><b>阶段3</b></td><td>DeepStream 分发 + VINS 接入</td><td>同一相机双消费者, VINS 帧率无损</td><td><span class="badge b-red">待做</span>（依赖实测1）</td></tr>
+    <tr><td><b>阶段4</b></td><td>实机标定 + 时间同步 + 失效策略</td><td>实机安全可用</td><td><span class="badge b-red">待做</span>（飞控桥断线监控已落地）</td></tr>
+    <tr><td><b>阶段5</b></td><td>全链路实机: 建图→导航→飞控→YOLO</td><td>全流程稳定</td><td><span class="badge b-red">待做</span></td></tr>
   </table>
 </div>
 
 <div class="card callout-yellow">
-  <b>下一步建议：</b>立即开始 <b>阶段0 的两个实测</b>（它们是全部后续工作的前提）。代码已就绪，只需在 Orin 上运行验证。
+  <b>下一步建议：</b>软件链路（建图→导航→飞控桥→ArduPilot 融合）已全部打通验证。<b>当前最缺的是 Orin 实机 + 相机 + 飞控</b>，用于阶段0 的两个实测（VINS 负载 / YOLO 帧率）和实机标定（相机内参、IMU 外参、NED 原点经纬度）。
 </div>
 
 <div class="footer">
-  NPU-VINS 项目 · 下一步工作清单 · 生成于 2026-08-23
+  NPU-VINS 项目 · 下一步工作清单 · 更新于 2026-08-24
 </div>
 
 </div>
