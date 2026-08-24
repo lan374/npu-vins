@@ -147,10 +147,37 @@
 <tr><th>参数</th><th>默认</th><th>作用</th><th>说明</th></tr>
 <tr><td><code>debug_log</code></td><td>1</td><td>1=写 tracker/estimator/perf CSV</td><td>输出到 output_path/log/&lt;时间戳&gt;/</td></tr>
 <tr><td><code>debug_log_interval</code></td><td>1</td><td>每 N 帧写一行</td><td>1=每帧</td></tr>
-</table>
+ </table>
 </div>
 
-<div class="footer">NPU-VINS 参数表 v1.0 · 更新 2026-08-23 · 源码: vins_estimator/src/estimator/parameters.h/cpp, loop_fusion/</div>
+<!-- ============ G. 飞控桥 ============ -->
+<h2>G. 飞控桥（vision_odom_bridge）</h2>
+<div class="card">
+  <p>把 VINS/loop_fusion 视觉位姿转 MAVLink 发 ArduPilot（boost::asio 串口/TCP，不用 mavros）。</p>
+  <table>
+    <tr><th>参数</th><th>默认</th><th>作用</th><th>试过/结论</th></tr>
+    <tr><td><code>odom_topic</code></td><td>/loop_fusion/odometry_rect</td><td>位姿源（回环修正后，导航用）</td><td>回环修正最准</td></tr>
+    <tr><td><code>serial_port</code></td><td>/dev/ttyACM0</td><td>串口；<code>tcp:127.0.0.1:5762</code> 连 SITL</td><td>实机 telem0</td></tr>
+    <tr><td><code>baud</code></td><td>57600</td><td>串口波特率</td><td>telem0 默认</td></tr>
+    <tr><td><code>message</code></td><td>vision</td><td>vision=102(局部NED)/global=1015(经纬度)/gps=232(GPS源)</td><td>vision+gps 已融合验证</td></tr>
+    <tr><td><code>origin_x/y/z</code></td><td>0</td><td>建图固定 NED 原点（VIO 系 ENU）</td><td>建图时记录跑道起点 VIO 坐标</td></tr>
+    <tr><td><code>origin_lat/lon/alt</code></td><td>0</td><td>建图原点经纬度+高度（global/gps 消息用）</td><td><b>接口保留</b>：需 GPS 接收机在建图起点记录真实值；未定先用测试值验证可行性</td></tr>
+    <tr><td><code>yaw_offset</code></td><td>0</td><td>VINS 起始机头→NED 北向偏角(度)</td><td>建图标定: 北=0 东=90 南=180 西=-90</td></tr>
+    <tr><td><code>pos_variance</code></td><td>0.05</td><td>位置协方差(m²)</td><td>EKF3 融合权重</td></tr>
+    <tr><td><code>att_variance</code></td><td>0.01</td><td>姿态协方差(rad²)</td><td>同上</td></tr>
+    <tr><td><code>odom_timeout</code></td><td>0.5</td><td>VIO 掉线阈值(s)，超时停止发送+告警</td><td>期望20Hz容忍2帧；EKF3 需持续>20Hz</td></tr>
+    <tr><td><code>stat_interval</code></td><td>5.0</td><td>状态统计/监控间隔(s)</td><td>打印发送Hz + /vision_odom_bridge/status</td></tr>
+    <tr><td><code>sys_id / comp_id</code></td><td>1 / 1</td><td>MAVLink 系统/组件 ID</td><td>-</td></tr>
+  </table>
+  <p><b>飞控侧关键参数（非本项目配置）：</b></p>
+  <table>
+    <tr><th>参数</th><th>值</th><th>说明</th></tr>
+    <tr><td><code>GPS_TYPE</code></td><td>14</td><td>MAV(接收GPS_INPUT)。注意 4.4 枚举 5=NMEA不收GPS_INPUT, 14=MAV</td></tr>
+    <tr><td><code>EK3_SRC1_POSXY/VELXY</code></td><td>6</td><td>6=Vision(接收102); 3=GPS(接收232)</td></tr>
+  </table>
+</div>
+
+<div class="footer">NPU-VINS 参数表 v1.1 · 更新 2026-08-24 · 源码: vins_estimator/src/estimator/parameters.h/cpp, loop_fusion/, vision_odom_bridge/</div>
 </div>
 </body>
 </html>
