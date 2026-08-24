@@ -177,7 +177,26 @@
   </table>
 </div>
 
-<div class="footer">NPU-VINS 参数表 v1.1 · 更新 2026-08-24 · 源码: vins_estimator/src/estimator/parameters.h/cpp, loop_fusion/, vision_odom_bridge/</div>
+<!-- ============ H. 设备基础配置 ============ -->
+<h2>H. 设备基础配置</h2>
+<div class="card">
+  <p>换新设备/新相机/新 IMU 时需要标定或修改的基础参数（上游原版参数，与优化参数并列参考）。</p>
+  <table>
+    <tr><th>参数</th><th>默认</th><th>作用</th><th>说明</th></tr>
+    <tr><td><code>imu</code></td><td>1</td><td>是否使用 IMU</td><td>0=纯视觉</td></tr>
+    <tr><td><code>imu_topic</code></td><td>-</td><td>IMU 话题</td><td>如 /snappy_imu</td></tr>
+    <tr><td><code>image0_topic / image1_topic</code></td><td>-</td><td>相机话题（左/右）</td><td>单目只配 image0</td></tr>
+    <tr><td><code>cam0_calib / cam1_calib</code></td><td>-</td><td>相机标定文件（相对 config 目录）</td><td>实机必须重标</td></tr>
+    <tr><td><code>image_width / image_height</code></td><td>-</td><td>图像分辨率</td><td>需与相机一致</td></tr>
+    <tr><td><code>acc_n / acc_w</code></td><td>-</td><td>加速度计噪声密度 / 偏置随机游走</td><td>按 IMU 手册/标定</td></tr>
+    <tr><td><code>gyr_n / gyr_w</code></td><td>-</td><td>陀螺仪噪声密度 / 偏置随机游走</td><td>同上</td></tr>
+    <tr><td><code>estimate_td / td</code></td><td>-</td><td>相机-IMU 时间偏移（在线估计/初始值）</td><td>实机需校准</td></tr>
+    <tr><td><code>show_track</code></td><td>0</td><td>发布跟踪图像 topic</td><td>调试用，生产关</td></tr>
+    <tr><td><code>estimate_extrinsic</code></td><td>1</td><td>在线标定相机-IMU 外参</td><td>实机标定后可设 0</td></tr>
+  </table>
+</div>
+
+<div class="footer">NPU-VINS 参数表 v1.2 · 更新 2026-08-24 · 源码: vins_estimator/src/estimator/parameters.h/cpp, loop_fusion/, vision_odom_bridge/</div>
 </div>
 </body>
 </html>
