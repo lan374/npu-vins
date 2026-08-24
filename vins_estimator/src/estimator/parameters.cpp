@@ -37,6 +37,7 @@ int NUM_OF_CAM;
 int STEREO;
 int USE_IMU;
 int MULTIPLE_THREAD;
+std::string MODE;   // 建图/导航模式: "build"/"nav" (与 loop_fusion 的 mode 参数一致)
 int INIT_STRICT_EXCITATION;   // 1=激励不足时拒绝初始化(等更多运动), 0=警告继续(默认)
 map<int, Eigen::Vector3d> pts_gt;
 std::string IMAGE0_TOPIC, IMAGE1_TOPIC;
@@ -270,12 +271,15 @@ void readParameters(std::string config_file)
     fsSettings["output_path"] >> OUTPUT_FOLDER;
     // [建图/导航模式] 与 loop_fusion 的 mode 参数保持一致 (build=建图, nav=导航)。
     // nav 模式下 VIO 输出路径加 _nav 后缀, 避免覆盖建图趟的 vio.csv 评测结果。
+    // 存到全局 MODE (统一声明, 便于后续复用/调试)。
+    MODE = "build";
     if (!fsSettings["mode"].empty())
     {
-        std::string mode;
-        fsSettings["mode"] >> mode;
-        if (mode == "nav" || mode == "navigation")
+        fsSettings["mode"] >> MODE;
+        if (MODE == "nav" || MODE == "navigation")
             OUTPUT_FOLDER = OUTPUT_FOLDER + "_nav";
+        else if (MODE != "build" && MODE != "mapping")
+            ROS_WARN("[MODE] 未知 mode=%s, 按 build 处理", MODE.c_str());
     }
     VINS_RESULT_PATH = OUTPUT_FOLDER + "/vio.csv";
     std::cout << "result path " << VINS_RESULT_PATH << std::endl;

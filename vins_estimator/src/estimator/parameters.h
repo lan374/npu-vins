@@ -52,6 +52,7 @@ extern int NUM_OF_CAM;
 extern int STEREO;
 extern int USE_IMU;
 extern int MULTIPLE_THREAD;
+extern std::string MODE;   // 建图/导航模式: "build"/"nav" (与 loop_fusion 的 mode 参数一致)
 extern int INIT_STRICT_EXCITATION;   // 1=激励不足时拒绝初始化(等更多运动), 0=警告继续(默认)
 // pts_gt for debug purpose;
 extern map<int, Eigen::Vector3d> pts_gt;
