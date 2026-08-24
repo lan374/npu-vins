@@ -1,0 +1,28 @@
+<launch>
+  <!-- 飞控桥: 把 VINS/loop_fusion 位姿转 MAVLink 发 ArduPilot
+       实机: ttyACM0 (USB转TypeC接telem0); SITL 也可用串口
+       消息: vision=102(局部NED验证融合) 或 global=1015(经纬度) -->
+  <node pkg="vision_odom_bridge" type="vision_odom_bridge_node" name="vision_odom_bridge" output="screen">
+    <!-- 位姿源: 回环修正后(导航用) / 纯VIO -->
+    <param name="odom_topic" value="/loop_fusion/odometry_rect"/>
+    <!-- 串口 -->
+    <param name="serial_port" value="/dev/ttyACM0"/>
+    <param name="baud" value="57600"/>
+    <!-- 消息: vision(102) / global(1015) -->
+    <param name="message" value="vision"/>
+    <!-- 建图固定 NED 原点 (VIO 系 ENU) -->
+    <param name="origin_x" value="0.0"/>
+    <param name="origin_y" value="0.0"/>
+    <param name="origin_z" value="0.0"/>
+    <!-- 经纬度原点 (global 消息用, 建图时记录) -->
+    <param name="origin_lat" value="0.0"/>
+    <param name="origin_lon" value="0.0"/>
+    <param name="origin_alt" value="0.0"/>
+    <!-- 协方差 -->
+    <param name="pos_variance" value="0.05"/>
+    <param name="att_variance" value="0.01"/>
+    <!-- MAVLink 系统ID -->
+    <param name="sys_id" value="1"/>
+    <param name="comp_id" value="1"/>
+  </node>
+</launch>

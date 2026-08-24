@@ -1,0 +1,217 @@
+// vision_odom_bridge_node.cpp
+// 飞控桥: 订阅 VINS/loop_fusion 位姿, 转 ENU->NED, 打包 MAVLink 视觉位姿消息发 ArduPilot
+// 支持两个消息 (config 选择):
+//   VISION_POSITION_ESTIMATE (id 102): 局部 NED 位置 + 姿态 (验证 EKF3 融合)
+//   GLOBAL_VISION_POSITION_ESTIMATE (id 1015): 全局经纬度+高度 (验证经纬度)
+// 通信: boost::asio 串口直发 (实机 ttyACM0 / SITL 串口)
+//
+// 坐标系: VINS world (ENU, x东 y北 z上) -> NED (x北 y东 z下)
+//   位置: P_ned = R_enu2ned * (P_enu - origin_enu)  + 原点偏移
+//   姿态: 欧拉角 roll/pitch/yaw 从 R_ned 提取
+
+#include <ros/ros.h>
+#include <nav_msgs/Odometry.h>
+#include <boost/asio.hpp>
+#include <boost/array.hpp>
+#include <Eigen/Dense>
+#include <cmath>
+#include <string>
+
+// MAVLink (pymavlink mavgen 生成, v2.0, common 方言含 ardupilot 所需消息)
+#include <mavlink/common/mavlink.h>
+
+namespace {
+
+constexpr double D2R = M_PI / 180.0;
+constexpr double R2D = 180.0 / M_PI;
+
+// ENU -> NED 旋转矩阵: x_ned = y_enu, y_ned = x_enu, z_ned = -z_enu
+const Eigen::Matrix3d R_ENU2NED =
+    (Eigen::Matrix3d() << 0, 1, 0,
+                          1, 0, 0,
+                          0, 0, -1).finished();
+
+// 四元数 (w,x,y,z) -> 旋转矩阵 (VINS 输出是 Eigen::Quaterniond)
+Eigen::Matrix3d quatToRot(const Eigen::Quaterniond& q) { return q.toRotationMatrix(); }
+
+// 旋转矩阵 -> roll/pitch/yaw (NED 系, 弧度, ZYX 内旋 = ArduPilot 惯例)
+void rotToRPY(const Eigen::Matrix3d& R, double& roll, double& pitch, double& yaw)
+{
+    // R = Rz(yaw) * Ry(pitch) * Rx(roll)
+    roll  = std::atan2(R(2,1), R(2,2));
+    pitch = std::asin(-R(2,0));
+    yaw   = std::atan2(R(1,0), R(0,0));
+}
+
+} // namespace
+
+class VisionOdomBridge
+{
+public:
+    VisionOdomBridge(const ros::NodeHandle& nh, const ros::NodeHandle& pnh)
+        : nh_(nh), pnh_(pnh), io_(), serial_(io_)
+    {
+        // ---- 参数 ----
+        pnh_.param<std::string>("odom_topic", odom_topic_, "/loop_fusion/odometry_rect");
+        pnh_.param<std::string>("serial_port", serial_port_, "/dev/ttyACM0");
+        pnh_.param<int>("baud", baud_, 57600);
+        // 消息选择: "vision" = VISION_POSITION_ESTIMATE(102), "global" = GLOBAL_VISION_POSITION_ESTIMATE(1015)
+        pnh_.param<std::string>("message", message_, "vision");
+        // 建图固定 NED 原点: VIO 系下的原点 (ENU), 用于把 VIO 局部坐标对齐到 NED 原点
+        pnh_.param<double>("origin_x", origin_x_, 0.0);
+        pnh_.param<double>("origin_y", origin_y_, 0.0);
+        pnh_.param<double>("origin_z", origin_z_, 0.0);
+        // 经纬度 (global 消息用): 建图原点的经纬度 + 海拔
+        pnh_.param<double>("origin_lat", origin_lat_, 0.0);
+        pnh_.param<double>("origin_lon", origin_lon_, 0.0);
+        pnh_.param<double>("origin_alt", origin_alt_, 0.0);
+        // 协方差 (对角, 简化): pos_var m^2, att_var rad^2
+        pnh_.param<double>("pos_variance", pos_var_, 0.05);
+        pnh_.param<double>("att_variance", att_var_, 0.01);
+        // yaw 偏移(度): VINS world yaw=0 起始机头方向 相对 NED 北向 的偏角(绕上轴, 逆时针为正)
+        // 建图时标定: 起飞时机头指向北 → yaw_offset=0; 若指向东 → yaw_offset=90 等
+        pnh_.param<double>("yaw_offset", yaw_offset_, 0.0);
+        pnh_.param<int>("sys_id", sys_id_, 1);
+        pnh_.param<int>("comp_id", comp_id_, 1);   // MAV_COMP_ID_VISUAL_INERTIAL_ODOMETRY
+
+        // ---- 串口 ----
+        try {
+            serial_.open(serial_port_);
+            serial_.set_option(boost::asio::serial_port_base::baud_rate(baud_));
+            serial_.set_option(boost::asio::serial_port_base::character_size(8));
+            serial_.set_option(boost::asio::serial_port_base::parity(boost::asio::serial_port_base::parity::none));
+            serial_.set_option(boost::asio::serial_port_base::stop_bits(boost::asio::serial_port_base::stop_bits::one));
+            serial_.set_option(boost::asio::serial_port_base::flow_control(boost::asio::serial_port_base::flow_control::none));
+            ROS_INFO("[FC_BRIDGE] 串口打开: %s @ %d baud", serial_port_.c_str(), baud_);
+        } catch (const std::exception& e) {
+            ROS_ERROR("[FC_BRIDGE] 打开串口 %s 失败: %s (检查 ttyACM0 权限/是否被占用)", serial_port_.c_str(), e.what());
+            serial_open_ = false;
+        }
+
+        // ---- 订阅 ----
+        sub_odom_ = nh_.subscribe(odom_topic_, 10, &VisionOdomBridge::odomCallback, this);
+        ROS_INFO("[FC_BRIDGE] vision_odom_bridge 启动: 订阅 %s, 消息=%s, 输出=%s",
+                 odom_topic_.c_str(), message_.c_str(), serial_port_.c_str());
+    }
+
+    ~VisionOdomBridge()
+    {
+        if (serial_.is_open()) serial_.close();
+    }
+
+private:
+    void odomCallback(const nav_msgs::Odometry::ConstPtr& odom)
+    {
+        if (!serial_open_ || !serial_.is_open()) return;
+
+        // ---- VIO 位姿 (ENU) ----
+        Eigen::Vector3d P_enu(odom->pose.pose.position.x,
+                              odom->pose.pose.position.y,
+                              odom->pose.pose.position.z);
+        Eigen::Quaterniond q_enu(odom->pose.pose.orientation.w,
+                                 odom->pose.pose.orientation.x,
+                                 odom->pose.pose.orientation.y,
+                                 odom->pose.pose.orientation.z);
+
+        // ---- ENU -> NED (旋转 + 原点偏移) ----
+        // 位置: 先减 VIO 系原点, 再旋到 NED
+        Eigen::Vector3d P_vio_rel = P_enu - Eigen::Vector3d(origin_x_, origin_y_, origin_z_);
+        Eigen::Vector3d P_ned = R_ENU2NED * P_vio_rel;
+
+        // ---- 姿态 ENU -> NED ----
+        // 注意: ENU->NED 位置反射矩阵 det=-1, 不能直接 R_ned = R_ENU2NED * R_enu (欧拉角会错, 如 roll 翻转 180°).
+        // 正确做法(飞行器, 水平飞行近似):
+        //   - roll/pitch: VINS 重力对齐后相对水平面是物理真实, 保留不变
+        //   - yaw: VINS world 的 yaw=0 是起始机头方向(自定义), 需用 yaw_offset 参数对齐到 NED 北向
+        //     (建图时标定: yaw_offset = VINS起始机头方向 相对 北向 的偏角, 度, 绕上轴正方向)
+        //   从 VINS 四元数提取欧拉角
+        Eigen::Matrix3d R_enu_att = quatToRot(q_enu);
+        double roll_e, pitch_e, yaw_e;
+        rotToRPY(R_enu_att, roll_e, pitch_e, yaw_e);
+        // ENU->NED 航向: ENU 逆时针绕上轴为正(yaw_e), NED 顺时针绕下轴为正(从北起算).
+        // 相对水平面 roll/pitch 在 ENU 与 NED 中物理一致(都是绕水平轴).
+        // 最终 NED 姿态: roll/pitch 保留, yaw = yaw_e + yaw_offset_ (旋转到北向参考)
+        double roll = roll_e;
+        double pitch = pitch_e;
+        double yaw = yaw_e + yaw_offset_ * D2R;
+
+        // ---- 协方差 (6x6 上三角, 对角简化为 pos/att 方差) ----
+        float cov[21] = {0.f};
+        cov[0]  = (float)pos_var_;  // xx
+        cov[1]  = 0.f;              // xy
+        cov[2]  = (float)pos_var_;  // yy
+        cov[3]  = 0.f; cov[4] = 0.f; cov[5] = (float)pos_var_;  // zz
+        cov[6]  = (float)att_var_;  // rr (roll)
+        cov[7]  = 0.f; cov[8] = 0.f; cov[9] = 0.f; cov[10] = (float)att_var_; // pp
+        cov[11] = 0.f; cov[12] = 0.f; cov[13] = 0.f; cov[14] = 0.f; cov[15] = (float)att_var_; // yy
+        // 其余为 0
+
+        // 时间戳 (us, 用系统时间; 实机应与飞控时间同步)
+        uint64_t usec = (uint64_t)(ros::Time::now().toSec() * 1e6);
+
+        // ---- 打包并发送 ----
+        mavlink_message_t msg;
+        if (message_ == "global")
+        {
+            // 1015 GLOBAL_VISION_POSITION_ESTIMATE: 全局经纬度
+            // 需把 NED 位置转回 经纬度: 用 origin_lat/lon 为原点, NED->经度/纬度 (简化: 只做北向/东向米转度)
+            double dlat = P_ned.x() / 111320.0;   // 1度纬 ≈ 111320m (北向)
+            double dlon = P_ned.y() / (111320.0 * std::cos(origin_lat_ * D2R));  // 1度经(东向)
+            double lat = origin_lat_ + dlat;
+            double lon = origin_lon_ + dlon;
+            double alt = origin_alt_ - P_ned.z();  // NED z 向下, 高度 = 原点高度 - z
+            mavlink_msg_global_vision_position_estimate_pack(sys_id_, comp_id_, &msg,
+                usec, (float)lat, (float)lon, (float)alt,
+                (float)roll, (float)pitch, (float)yaw, cov, 0);
+        }
+        else
+        {
+            // 102 VISION_POSITION_ESTIMATE: 局部 NED
+            mavlink_msg_vision_position_estimate_pack(sys_id_, comp_id_, &msg,
+                usec, (float)P_ned.x(), (float)P_ned.y(), (float)P_ned.z(),
+                (float)roll, (float)pitch, (float)yaw, cov, 0);
+        }
+
+        // 写串口 (同步写, MAVLink v2 帧)
+        uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+        uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
+        try {
+            boost::asio::write(serial_, boost::asio::buffer(buf, len));
+        } catch (const std::exception& e) {
+            ROS_WARN_THROTTLE(5, "[FC_BRIDGE] 串口写失败: %s", e.what());
+        }
+
+        // 调试日志 (限频)
+        static int cnt = 0;
+        if ((cnt++ % 50) == 0)
+        {
+            ROS_INFO("[FC_BRIDGE] 发送 %s: P_ned=(%.2f,%.2f,%.2f) rpy=(%.1f,%.1f,%.1f)deg",
+                     message_.c_str(), P_ned.x(), P_ned.y(), P_ned.z(),
+                     roll*R2D, pitch*R2D, yaw*R2D);
+        }
+    }
+
+    ros::NodeHandle nh_, pnh_;
+    boost::asio::io_service io_;
+    boost::asio::serial_port serial_;
+    bool serial_open_ = true;
+    ros::Subscriber sub_odom_;
+
+    std::string odom_topic_, serial_port_, message_;
+    int baud_;
+    double origin_x_, origin_y_, origin_z_;
+    double origin_lat_, origin_lon_, origin_alt_;
+    double pos_var_, att_var_;
+    double yaw_offset_;
+    int sys_id_, comp_id_;
+};
+
+int main(int argc, char** argv)
+{
+    ros::init(argc, argv, "vision_odom_bridge");
+    ros::NodeHandle nh;
+    ros::NodeHandle pnh("~");
+    VisionOdomBridge bridge(nh, pnh);
+    ros::spin();
+    return 0;
+}
