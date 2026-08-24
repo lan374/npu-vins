@@ -285,10 +285,14 @@ void Estimator::alignGPSByInitialWindow()
     }
     double s_disp = (disp_v > 1e-6) ? (disp_g / disp_v) : -1.0;
     // 总位移比与 Umeyama s 都偏离 1 才判定 scale 异常(需两者一致, 避免误判)
-    bool scale_abnormal = ((s > 1.2 || s < 0.8) || (s_disp > 1.2 || s_disp < 0.8));
-    // 位移比接受范围放宽到 [0.001,1000] (极端膨胀时 VIO 位移远大于 GPS, 比值可很小)
-    double s_use = (s_disp > 0.001 && s_disp < 1000.0) ? s_disp : s;
-    if (scale_abnormal && s_use > 0.05 && s_use < 20.0)
+    // 仅单方异常不校正: 位移比在 VIO 严重变形(极端膨胀)时失真(实测 17倍膨胀时
+    // disp_v 含异常 z → 比值 0.0007 远小于真实 ~0.056), 强行校只会越校越糟.
+    bool scale_abnormal = ((s > 1.2 || s < 0.8) && (s_disp > 1.2 || s_disp < 0.8));
+    // 位移比接受范围: [0.02,50] 对应 VIO 尺度错 2~50 倍. 极端失真(<0.02 即膨胀>50倍,
+    // 轨迹已严重变形)不校正, 保持原始(此时 VIO 本身不可用, 应由初始化/激励解决).
+    double s_use = (s_disp > 0.02 && s_disp < 50.0) ? s_disp : s;
+    // 校正分支: s_use 接受范围 [0.02,50] (尺度错 2~50 倍), 超出(严重变形)不校正
+    if (scale_abnormal && s_use > 0.02 && s_use < 50.0)
     {
         gps_s = s_use; gps_R = R; gps_t = t; gps_aligned = true;
         printf("[GPS_ALIGN] n=%d span=%.2f umeyama_s=%.4f disp_ratio=%.4f, scale 异常用 GPS 锚定校正(s=%.4f)\n",
@@ -1459,11 +1463,14 @@ void Estimator::optimization()
     double2vector();
     //printf("frame_count: %d \n", frame_count);
 
-    // 记录滑窗内各帧位置到历史 (用于 GPS 对齐积累). gps_aligned 后不再需要, 避免内存无界增长
-    if (!gps_aligned)
+    // 记录当前最新帧位置到历史 (用于 GPS 对齐积累).
+    // 注意: 只记录 frame_count==WINDOW_SIZE 的最新帧(Ps[WINDOW_SIZE] 是滑窗末端),
+    // 用 header 作 key 累积全程轨迹(滑窗滑动时每帧 header 不同).
+    // 若记录滑窗内所有 Headers[i], 每次 optimization 覆盖相同 10 个时间戳,
+    // histPose 永远只有 ~10 点, span 积累不到阈值 → GPS 对齐永不触发.
+    if (!gps_aligned && frame_count == WINDOW_SIZE)
     {
-        for (int i = 0; i <= frame_count; i++)
-            histPose[Headers[i]] = Ps[i];
+        histPose[Headers[WINDOW_SIZE]] = Ps[WINDOW_SIZE];
     }
 
     if(frame_count < WINDOW_SIZE)
