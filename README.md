@@ -1,6 +1,20 @@
 # VINS-Fusion
 ## An optimization-based multi-sensor state estimator
 
+> **本项目扩展 (npu-vins): GNSS 拒止环境预建图导航 + ArduPilot 飞控通信**
+>
+> 在原版 VINS-Fusion 基础上，针对 **GNSS 拒止、低空(30m)、高速(18m/s)、弱纹理跑道** 场景做了深度优化与扩展：
+>
+> - **多线程 VIO 确定性**: 根治 Ceres OpenMP 浮点非确定（同数据多次运行位级一致）
+> - **视觉退化恢复**: ORB 描述子匹配恢复（弱纹理/运动模糊，ATE -54%）
+> - **预建图导航**: 建图/导航 `mode` 切换、地图加载优化(45s→0.9s)、回环锚定 0.1-0.2m
+> - **初始化诊断**: scale/g 方向可观测 + GPS 锚定 scale（弱激励时建图不膨胀）
+> - **飞控通信**: `vision_odom_bridge` 把视觉定位发 ArduPilot（GPS_INPUT/VISION_POSITION_ESTIMATE 已实测融合）
+>
+> 📄 **文档**（docs/）: [定稿方案](docs/prebuilt_nav_final_plan.html) · [参数表](docs/parameter_reference.html) · [消融实验](docs/ablation_studies.html) · [飞控桥使用](docs/vision_odom_bridge_usage.html) · [下一步](docs/next_steps.html)
+
+---
+
 <img src="https://github.com/HKUST-Aerial-Robotics/VINS-Fusion/blob/master/support_files/image/vins_logo.png" width = 55% height = 55% div align=left />
 <img src="https://github.com/HKUST-Aerial-Robotics/VINS-Fusion/blob/master/support_files/image/kitti.png" width = 34% height = 34% div align=center />
 

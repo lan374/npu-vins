@@ -45,7 +45,7 @@
   <table>
     <tr><th>消息模式</th><th>MAVLink 消息</th><th>用途</th><th>状态</th></tr>
     <tr><td><code>vision</code></td><td>VISION_POSITION_ESTIMATE (102)</td><td>局部 NED 视觉位姿，EKF3 VISION 源融合</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
-    <tr><td><code>global</code></td><td>GLOBAL_VISION_POSITION_ESTIMATE (1015)</td><td>全局经纬度视觉位姿</td><td>待验证</td></tr>
+    <tr><td><code>global</code></td><td>GLOBAL_VISION_POSITION_ESTIMATE (1015)</td><td>全局经纬度视觉位姿</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
     <tr><td><code>gps</code></td><td>GPS_INPUT (232)</td><td>视觉当 GPS 源（GNSS 拒止替代 GPS）</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
   </table>
 </div>
@@ -129,7 +129,7 @@ alt = origin_alt - P_ned.z (MSL)</code></pre>
   <table>
     <tr><th>模式</th><th>验证内容</th><th>飞控需配置</th><th>状态</th></tr>
     <tr><td><code>vision</code> (102)</td><td>EKF3 VISION 源融合局部 NED 位姿</td><td>EK3_SRC1_POSXY/VELXY = 6 (Vision)</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
-    <tr><td><code>global</code> (1015)</td><td>全局经纬度视觉位姿</td><td>EK3_SRC1_* = GPS 或 Vision</td><td>待验证</td></tr>
+    <tr><td><code>global</code> (1015)</td><td>全局经纬度视觉位姿</td><td>EK3_SRC1_* = GPS 或 Vision</td><td><span class="tag t-green">已验证 ✅</span></td></tr>
   </table>
 </div>
 
