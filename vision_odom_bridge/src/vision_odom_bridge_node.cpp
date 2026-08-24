@@ -185,15 +185,35 @@ private:
         mavlink_message_t msg;
         if (message_ == "global")
         {
-            // 1015 GLOBAL_VISION_POSITION_ESTIMATE: 全局经纬度
-            // 需把 NED 位置转回 经纬度: 用 origin_lat/lon 为原点, NED->经度/纬度 (简化: 只做北向/东向米转度)
-            double dlat = P_ned.x() / 111320.0;   // 1度纬 ≈ 111320m (北向)
-            double dlon = P_ned.y() / (111320.0 * std::cos(origin_lat_ * D2R));  // 1度经(东向)
-            double lat = origin_lat_ + dlat;
-            double lon = origin_lon_ + dlon;
-            double alt = origin_alt_ - P_ned.z();  // NED z 向下, 高度 = 原点高度 - z
+            // 1015 GLOBAL_VISION_POSITION_ESTIMATE: 全局位置 (ECEF 米制)
+            // 注意: x/y/z 是 Global X/Y/Z 位置[米](ECEF/UTM), 不是经纬度!
+            // 转换: origin(lat/lon/alt) -> ECEF 原点, + NED 偏移 -> ECEF 当前位.
+            //   ECEF: x=(N+h)cosφcosλ, y=(N+h)cosφsinλ, z=(N(1-e²)+h)sinφ
+            const double a = 6378137.0;          // WGS84 长半轴 m
+            const double e2 = 6.69437999014e-3;  // WGS84 第一偏心率平方
+            double lat_r = origin_lat_ * D2R;
+            double lon_r = origin_lon_ * D2R;
+            double N = a / std::sqrt(1.0 - e2 * std::sin(lat_r) * std::sin(lat_r));
+            // 原点 ECEF
+            double ox = (N + origin_alt_) * std::cos(lat_r) * std::cos(lon_r);
+            double oy = (N + origin_alt_) * std::cos(lat_r) * std::sin(lon_r);
+            double oz = (N * (1.0 - e2) + origin_alt_) * std::sin(lat_r);
+            // 当前位置 = 原点 ECEF + NED 偏移旋转到 ECEF
+            // NED -> ECEF 旋转 (近似, 在小范围用原点处旋转):
+            //   dECEF = R_ned2ecef * P_ned
+            //   R_ned2ecef 列: [east, north, up] 在地心处
+            Eigen::Vector3d east(-std::sin(lon_r), std::cos(lon_r), 0.0);
+            Eigen::Vector3d north(-std::sin(lat_r)*std::cos(lon_r),
+                                  -std::sin(lat_r)*std::sin(lon_r), std::cos(lat_r));
+            Eigen::Vector3d up(std::cos(lat_r)*std::cos(lon_r),
+                               std::cos(lat_r)*std::sin(lon_r), std::sin(lat_r));
+            // P_ned = (N,E,D): x=北, y=东, z=下.  ECEF 增量 = 北*north + 东*east - 下*up
+            Eigen::Vector3d d_ecef = P_ned.x()*north + P_ned.y()*east - P_ned.z()*up;
+            double x = ox + d_ecef.x();
+            double y = oy + d_ecef.y();
+            double z = oz + d_ecef.z();
             mavlink_msg_global_vision_position_estimate_pack(sys_id_, comp_id_, &msg,
-                usec, (float)lat, (float)lon, (float)alt,
+                usec, (float)x, (float)y, (float)z,
                 (float)roll, (float)pitch, (float)yaw, cov, 0);
         }
         else if (message_ == "gps")
