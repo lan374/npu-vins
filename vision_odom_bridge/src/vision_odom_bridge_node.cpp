@@ -164,6 +164,48 @@ private:
                 usec, (float)lat, (float)lon, (float)alt,
                 (float)roll, (float)pitch, (float)yaw, cov, 0);
         }
+        else if (message_ == "gps")
+        {
+            // 232 GPS_INPUT: 把视觉定位当 GPS 源发给飞控 (GNSS 拒止时替代 GPS)
+            // EKF3 配置 EK3_SRC1_* = GPS 即可融合 (与真实 GPS 同路径)
+            // lat/lon: int32 度*1e7; alt: MSL 米; 速度 NED m/s
+            double dlat = P_ned.x() / 111320.0;   // 北向米 -> 纬度增量
+            double dlon = P_ned.y() / (111320.0 * std::cos(origin_lat_ * D2R));
+            double lat = origin_lat_ + dlat;
+            double lon = origin_lon_ + dlon;
+            double alt = origin_alt_ - P_ned.z();  // MSL 高度
+
+            // 速度: VINS twist 是 ENU, 转 NED: [vn,ve,vd] = [vy_enu, vx_enu, -vz_enu]
+            double vn = odom->twist.twist.linear.y;
+            double ve = odom->twist.twist.linear.x;
+            double vd = -odom->twist.twist.linear.z;
+
+            // ignore_flags: 填满位置/速度/精度, 忽略可选字段
+            // bit0=lat/lon, bit1=alt, bit2=hdop, bit3=vdop, bit4=vn, bit5=ve, bit6=vd,
+            // bit7=speed_accuracy, bit8=horiz_accuracy, bit9=vert_accuracy, bit10=satellites_visible
+            const uint16_t IGNORE_NONE = 0;  // 全部字段都提供
+            const uint8_t FIX_3D = 3;
+            const uint8_t SATS_VISIBLE = 10;  // 虚拟卫星数(视觉源无真实卫星)
+            const uint16_t YAW_NORTH = 36000; // cdeg, 36000 = 正北
+
+            mavlink_msg_gps_input_pack(sys_id_, comp_id_, &msg,
+                usec,               // time_usec
+                0,                  // gps_id (0=GPS1)
+                IGNORE_NONE,        // ignore_flags
+                0,                  // time_week_ms (未知)
+                0,                  // time_week (未知)
+                FIX_3D,             // fix_type: 3=3D fix
+                (int32_t)(lat * 1e7), (int32_t)(lon * 1e7),  // lat/lon 度*1e7
+                (float)alt,         // MSL 高度
+                (float)pos_var_,    // hdop (用位置方差近似)
+                (float)pos_var_,    // vdop
+                (float)vn, (float)ve, (float)vd,  // NED 速度
+                1.0f,               // speed_accuracy m/s
+                (float)std::sqrt(pos_var_),  // horiz_accuracy m
+                (float)std::sqrt(pos_var_),  // vert_accuracy m
+                SATS_VISIBLE,       // satellites_visible (虚拟)
+                YAW_NORTH);         // yaw: 36000=北(未知时用)
+        }
         else
         {
             // 102 VISION_POSITION_ESTIMATE: 局部 NED

@@ -8,7 +8,7 @@
     <!-- 串口 -->
     <param name="serial_port" value="/dev/ttyACM0"/>
     <param name="baud" value="57600"/>
-    <!-- 消息: vision(102) / global(1015) -->
+    <!-- 消息: vision(102局部NED) / global(1015全局经纬度) / gps(232 GPS_INPUT当GPS源) -->
     <param name="message" value="vision"/>
     <!-- 建图固定 NED 原点 (VIO 系 ENU) -->
     <param name="origin_x" value="0.0"/>
