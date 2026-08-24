@@ -370,6 +370,10 @@ map<int, vector<pair<int, Eigen::Matrix<double, 7, 1>>>> FeatureTracker::trackIm
                 min_y = std::max(0, min_y - roi_margin);
                 max_x = std::min(work_col - 1, max_x + roi_margin);
                 max_y = std::min(work_row - 1, max_y + roi_margin);
+                // 守卫: 失败点 bbox 退化为负尺寸(理论不应发生, 防御)时跳过 ORB 恢复
+                bool orb_roi_valid = (max_x >= min_x && max_y >= min_y);
+                if (orb_roi_valid)
+                {
                 cv::Rect orb_roi(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1);
                 cv::Mat prev_roi = prev_track_img(orb_roi);
                 cv::Mat cur_roi = cur_track_img(orb_roi);
@@ -457,7 +461,23 @@ vector<cv::DMatch> good;
                     {
                         if (m.queryIdx == best_k)
                         {
-                            cur_pts_work[i] = kp_cur[m.trainIdx].pt;
+                            cv::Point2f cand = kp_cur[m.trainIdx].pt;
+                            // 去重: 与已跟踪点或本次已恢复点距离过近(MIN_DIST)则放弃,
+                            // 避免同一像素位置出现多个不同 id 特征(单个 trainIdx 可被多个失败点匹配)
+                            float min_dist = MIN_DIST * TRACK_SCALE;
+                            bool too_close = false;
+                            for (size_t j = 0; j < prev_pts_work.size() && !too_close; j++)
+                            {
+                                if (status[j] && j != i)
+                                {
+                                    float dj = cv::norm(cur_pts_work[j] - cand);
+                                    if (dj < min_dist)
+                                        too_close = true;
+                                }
+                            }
+                            if (too_close)
+                                break;
+                            cur_pts_work[i] = cand;
                             status[i] = 1;
                             orb_recover_cnt++;
                             refined_idx.push_back((int)i);
@@ -488,6 +508,7 @@ vector<cv::DMatch> good;
                 // ORB 尝试完成后更新间隔计数；interval 限制的是昂贵检测尝试频率。
                 orb_last_trigger_cnt = orb_frame_cnt;
                 orb_ms = t_orb.toc();
+                }  // if(orb_roi_valid)
             }
         }
 

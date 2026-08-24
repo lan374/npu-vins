@@ -476,9 +476,9 @@ int main(int argc, char **argv)
     // 优先读 mode; 未设 mode 时回退到原 load_previous_pose_graph 参数(兼容旧配置)。
     // 这样一份配置文件用 mode 切换, 无需维护两份仅 load_previous_pose_graph 不同的配置。
     LOAD_PREVIOUS_POSE_GRAPH = 0;
+    std::string mode;
     if (!fsSettings["mode"].empty())
     {
-        std::string mode;
         fsSettings["mode"] >> mode;
         if (mode == "nav" || mode == "navigation")
             LOAD_PREVIOUS_POSE_GRAPH = 1;
@@ -492,6 +492,9 @@ int main(int argc, char **argv)
     {
         LOAD_PREVIOUS_POSE_GRAPH = fsSettings["load_previous_pose_graph"];
     }
+    // nav 模式输出路径加 _nav 后缀(与 estimator 侧 OUTPUT_FOLDER 一致), 避免覆盖建图趟 vio_loop.csv
+    if (mode == "nav" || mode == "navigation")
+        VINS_RESULT_PATH = VINS_RESULT_PATH + "_nav";
     VINS_RESULT_PATH = VINS_RESULT_PATH + "/vio_loop.csv";
     std::ofstream fout(VINS_RESULT_PATH, std::ios::out);
     fout.close();

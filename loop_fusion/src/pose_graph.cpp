@@ -934,7 +934,8 @@ void PoseGraph::savePoseGraph()
         if (DEBUG_IMAGE)
         {
             image_path = POSE_GRAPH_SAVE_PATH + to_string((*it)->index) + "_image.png";
-            imwrite(image_path.c_str(), (*it)->image);
+            if (!(*it)->image.empty())  // 加载的 KeyFrame 无 image(跳过读图), 空 Mat imwrite 报错
+                imwrite(image_path.c_str(), (*it)->image);
         }
         Quaterniond VIO_tmp_Q{(*it)->vio_R_w_i};
         Quaterniond PG_tmp_Q{(*it)->R_w_i};
@@ -1021,7 +1022,7 @@ void PoseGraph::loadPoseGraph()
                                     &loop_index,
                                     &loop_info_0, &loop_info_1, &loop_info_2, &loop_info_3,
                                     &loop_info_4, &loop_info_5, &loop_info_6, &loop_info_7,
-                                    &keypoints_num) != EOF)
+                                    &keypoints_num) == 26)
     {
         PGLoadFrame f;
         f.index = index;
@@ -1120,9 +1121,12 @@ void PoseGraph::loadPoseGraph()
                 }
                 cv::KeyPoint tmp_keypoint;
                 cv::KeyPoint tmp_keypoint_norm;
-                double p_x, p_y, p_x_norm, p_y_norm;
-                if(!fscanf(keypoints_file,"%lf %lf %lf %lf", &p_x, &p_y, &p_x_norm, &p_y_norm))
-                    printf(" fail to load pose graph \n");
+                double p_x = 0.0, p_y = 0.0, p_x_norm = 0.0, p_y_norm = 0.0;
+                if(fscanf(keypoints_file,"%lf %lf %lf %lf", &p_x, &p_y, &p_x_norm, &p_y_norm) != 4)
+                {
+                    printf(" fail to load pose graph: keypoints 行不完整(EOF/格式错)\n");
+                    break;  // 文件行数不足 keypoints_num 时终止本帧, 避免用未初始化坐标
+                }
                 tmp_keypoint.pt.x = p_x;
                 tmp_keypoint.pt.y = p_y;
                 tmp_keypoint_norm.pt.x = p_x_norm;
@@ -1183,6 +1187,11 @@ void PoseGraph::loadPoseGraph()
         for (int k = 0; k < total; k++)
         {
             TicToc t_one;
+            if (kf_ordered[k] == NULL)
+            {
+                printf("loadPoseGraph: kf_ordered[%d] 为空, 跳过(内存分配失败?)\n", k);
+                continue;
+            }
             loadKeyFrame(kf_ordered[k], 0);
             t_kf_ms += t_one.toc();
             if (cnt % 20 == 0)

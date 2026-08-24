@@ -159,6 +159,7 @@ void readParameters(std::string config_file)
         LK_HOMOGRAPHY_SUB = 40;
     else
         LK_HOMOGRAPHY_SUB = fsSettings["lk_homography_sub"];
+    if (LK_HOMOGRAPHY_SUB < 1) LK_HOMOGRAPHY_SUB = 1;  // 除零保护
     if (fsSettings["lk_homography_th"].empty())
         LK_HOMOGRAPHY_TH = 3.0;
     else
@@ -175,18 +176,22 @@ void readParameters(std::string config_file)
         LK_ORB_MIN_FAIL = 8;
     else
         LK_ORB_MIN_FAIL = fsSettings["lk_orb_min_fail"];
+    if (LK_ORB_MIN_FAIL < 1) LK_ORB_MIN_FAIL = 1;  // <1 时失败点数 0 也会触发, ROI 负尺寸崩溃
     if (fsSettings["lk_orb_nfeatures"].empty())
         LK_ORB_NFEATURES = 150;
     else
         LK_ORB_NFEATURES = fsSettings["lk_orb_nfeatures"];
+    if (LK_ORB_NFEATURES < 1) LK_ORB_NFEATURES = 150;
     if (fsSettings["lk_orb_nlevels"].empty())
         LK_ORB_NLEVELS = 8;
     else
         LK_ORB_NLEVELS = fsSettings["lk_orb_nlevels"];
+    if (LK_ORB_NLEVELS < 1) LK_ORB_NLEVELS = 1;  // cv::ORB::create 断言保护
     if (fsSettings["lk_orb_scale_factor"].empty())
         LK_ORB_SCALE_FACTOR = 1.2;
     else
         LK_ORB_SCALE_FACTOR = fsSettings["lk_orb_scale_factor"];
+    if (LK_ORB_SCALE_FACTOR <= 1.0) LK_ORB_SCALE_FACTOR = 1.2;
     if (fsSettings["lk_orb_fast_threshold"].empty())
         LK_ORB_FAST_THRESHOLD = 20;
     else
@@ -207,6 +212,7 @@ void readParameters(std::string config_file)
         LK_ORB_REFINE_WIN = 11;
     else
         LK_ORB_REFINE_WIN = fsSettings["lk_orb_refine_win"];
+    if (LK_ORB_REFINE_WIN < 3) LK_ORB_REFINE_WIN = 11;  // cv::Size(0,0) LK 断言保护
     if (fsSettings["lk_orb_downsample"].empty())
         LK_ORB_DOWNSAMPLE = 0;  // 默认 0：关闭（ROI 原分辨率检测，保持 r3 行为）
     else
@@ -220,6 +226,7 @@ void readParameters(std::string config_file)
         CERES_NUM_THREADS = 1;
     else
         CERES_NUM_THREADS = fsSettings["ceres_num_threads"];
+    if (CERES_NUM_THREADS < 1) CERES_NUM_THREADS = 1;  // Ceres num_threads<1 未定义行为
     // 新特征检测降采样：默认 1.0 全分辨率（行为不变）；0.5 半分辨率检测（面积1/4，坐标放大回全图）
     // 【负结果 2026-08-19】detect_scale=0.5 实测 ATE 1.44→2.24（超精度红线），
     // detect_ms 4.92→0.87ms(-82%) 但 new_cnt 45→40(-11%)；掩码已随图等比缩放保持分布密度，
@@ -229,6 +236,7 @@ void readParameters(std::string config_file)
         DETECT_SCALE = 1.0;
     else
         DETECT_SCALE = fsSettings["detect_scale"];
+    if (DETECT_SCALE <= 0.0) DETECT_SCALE = 1.0;
     // ORB 恢复搜索半径：默认 8.0（原硬编码）；增大可覆盖更多失败点（命中率↑），但点距大可能错配
     if (fsSettings["lk_orb_match_radius"].empty())
         LK_ORB_MATCH_RADIUS = 8.0;
