@@ -123,7 +123,7 @@
 <tr><td><code>keyframe_parallax</code></td><td>-</td><td>关键帧视差阈值</td><td>20/5 消融过，20 略优(见消融文档)</td></tr>
 <tr><td><code>estimate_extrinsic</code></td><td>1</td><td>是否在线标定相机-IMU 外参</td><td>实机可先标定后设 0</td></tr>
 <tr><td><code>td / estimate_td</code></td><td>-</td><td>相机-IMU 时间偏移</td><td>实机需校准</td></tr>
-<tr><td><code>imu noise: acc_n/acc_w/gyr_n/gyr_w</code></td><td>-</td><td>IMU 噪声密度</td><td>按 IMU 手册/标定填</td></tr>
+<tr><td><code>acc_n / acc_w / gyr_n / gyr_w</code></td><td>-</td><td>IMU 噪声密度(加速度计/陀螺仪 噪声+偏置随机游走)</td><td>按 IMU 手册/标定填</td></tr>
 <tr><td><code>g_norm</code></td><td>9.8/9.81</td><td>重力模长</td><td>按实际纬度微调</td></tr>
 </table>
 </div>
@@ -160,8 +160,12 @@
     <tr><td><code>serial_port</code></td><td>/dev/ttyACM0</td><td>串口；<code>tcp:127.0.0.1:5762</code> 连 SITL</td><td>实机 telem0</td></tr>
     <tr><td><code>baud</code></td><td>57600</td><td>串口波特率</td><td>telem0 默认</td></tr>
     <tr><td><code>message</code></td><td>vision</td><td>vision=102(局部NED)/global=1015(经纬度)/gps=232(GPS源)</td><td>vision+gps 已融合验证</td></tr>
-    <tr><td><code>origin_x/y/z</code></td><td>0</td><td>建图固定 NED 原点（VIO 系 ENU）</td><td>建图时记录跑道起点 VIO 坐标</td></tr>
-    <tr><td><code>origin_lat/lon/alt</code></td><td>0</td><td>建图原点经纬度+高度（global/gps 消息用）</td><td><b>接口保留</b>：需 GPS 接收机在建图起点记录真实值；未定先用测试值验证可行性</td></tr>
+    <tr><td><code>origin_x</code></td><td>0</td><td>建图固定 NED 原点 X（VIO 系 ENU）</td><td>建图时记录跑道起点 VIO 坐标</td></tr>
+    <tr><td><code>origin_y</code></td><td>0</td><td>建图固定 NED 原点 Y（VIO 系 ENU）</td><td>同上</td></tr>
+    <tr><td><code>origin_z</code></td><td>0</td><td>建图固定 NED 原点 Z（VIO 系 ENU）</td><td>同上</td></tr>
+    <tr><td><code>origin_lat</code></td><td>0</td><td>建图原点纬度（global/gps 消息用）</td><td><b>接口保留</b>：需 GPS 接收机建图起点记录真实值；未定先用测试值验证可行性</td></tr>
+    <tr><td><code>origin_lon</code></td><td>0</td><td>建图原点经度（global/gps 消息用）</td><td>同上</td></tr>
+    <tr><td><code>origin_alt</code></td><td>0</td><td>建图原点高度 MSL（global/gps 消息用）</td><td>同上</td></tr>
     <tr><td><code>yaw_offset</code></td><td>0</td><td>VINS 起始机头→NED 北向偏角(度)</td><td>建图标定: 北=0 东=90 南=180 西=-90</td></tr>
     <tr><td><code>pos_variance</code></td><td>0.05</td><td>位置协方差(m²)</td><td>EKF3 融合权重</td></tr>
     <tr><td><code>att_variance</code></td><td>0.01</td><td>姿态协方差(rad²)</td><td>同上</td></tr>
@@ -169,8 +173,8 @@
     <tr><td><code>stat_interval</code></td><td>5.0</td><td>状态统计/监控间隔(s)</td><td>打印发送Hz + /vision_odom_bridge/status</td></tr>
     <tr><td><code>sys_id / comp_id</code></td><td>1 / 1</td><td>MAVLink 系统/组件 ID</td><td>-</td></tr>
   </table>
-  <p><b>飞控侧关键参数（非本项目配置）：</b></p>
-  <table>
+  <p><b>飞控侧关键参数（非本项目配置，核对脚本忽略）：</b></p>
+  <table class="fc-side">
     <tr><th>参数</th><th>值</th><th>说明</th></tr>
     <tr><td><code>GPS_TYPE</code></td><td>14</td><td>MAV(接收GPS_INPUT)。注意 4.4 枚举 5=NMEA不收GPS_INPUT, 14=MAV</td></tr>
     <tr><td><code>EK3_SRC1_POSXY/VELXY</code></td><td>6</td><td>6=Vision(接收102); 3=GPS(接收232)</td></tr>
