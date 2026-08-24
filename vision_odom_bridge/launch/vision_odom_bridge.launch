@@ -35,6 +35,10 @@
     <!-- 协方差 -->
     <param name="pos_variance" value="0.05"/>
     <param name="att_variance" value="0.01"/>
+    <!-- 断线监控: VIO odometry 超时阈值(s), 超时停止发送+告警(EKF3需>20Hz) -->
+    <param name="odom_timeout" value="0.5"/>
+    <!-- 状态统计间隔(s): 周期打印发送频率/VIO输入状态, 发布 /vision_odom_bridge/status -->
+    <param name="stat_interval" value="5.0"/>
     <!-- MAVLink 系统ID -->
     <param name="sys_id" value="1"/>
     <param name="comp_id" value="1"/>

@@ -11,6 +11,7 @@
 
 #include <ros/ros.h>
 #include <nav_msgs/Odometry.h>
+#include <std_msgs/String.h>
 #include <boost/asio.hpp>
 #include <boost/array.hpp>
 #include <Eigen/Dense>
@@ -74,6 +75,10 @@ public:
         pnh_.param<double>("yaw_offset", yaw_offset_, 0.0);
         pnh_.param<int>("sys_id", sys_id_, 1);
         pnh_.param<int>("comp_id", comp_id_, 1);   // MAV_COMP_ID_VISUAL_INERTIAL_ODOMETRY
+        // [断线监控] odometry 超时阈值(s): VIO 掉线超时后告警+降级. 默认 0.5s(期望20Hz, 容忍2帧间隔)
+        pnh_.param<double>("odom_timeout", odom_timeout_, 0.5);
+        // [频率统计] 状态统计窗口(s): 每周期打印实际发送频率与 VIO 输入频率
+        pnh_.param<double>("stat_interval", stat_interval_, 5.0);
 
         // ---- 通信 (串口 或 TCP, serial_port 以 tcp: 开头则用 TCP) ----
         // 例: /dev/ttyACM0 (串口实机/SITL串口), tcp:127.0.0.1:5762 (SITL SERIAL1)
@@ -108,8 +113,13 @@ public:
 
         // ---- 订阅 ----
         sub_odom_ = nh_.subscribe(odom_topic_, 10, &VisionOdomBridge::odomCallback, this);
-        ROS_INFO("[FC_BRIDGE] vision_odom_bridge 启动: 订阅 %s, 消息=%s, 输出=%s",
-                 odom_topic_.c_str(), message_.c_str(), serial_port_.c_str());
+        // ---- 状态发布 (供上层监控: 频率/断线/降级) ----
+        pub_status_ = nh_.advertise<std_msgs::String>("vision_odom_bridge/status", 5);
+        // ---- 周期监控 (断线检测 + 频率统计 + 降级处理) ----
+        timer_ = nh_.createTimer(ros::Duration(stat_interval_), &VisionOdomBridge::monitorCallback, this);
+        last_odom_time_ = ros::Time::now();
+        ROS_INFO("[FC_BRIDGE] vision_odom_bridge 启动: 订阅 %s, 消息=%s, 输出=%s, 断线阈值=%.2fs",
+                 odom_topic_.c_str(), message_.c_str(), serial_port_.c_str(), odom_timeout_);
     }
 
     ~VisionOdomBridge()
@@ -121,6 +131,9 @@ public:
 private:
     void odomCallback(const nav_msgs::Odometry::ConstPtr& odom)
     {
+        // [断线监控] 记录最后 VIO 输入时间, 用于检测掉线
+        last_odom_time_ = ros::Time::now();
+        odom_received_ = true;
         if (!serial_open_ || !serial_.is_open()) return;
 
         // ---- VIO 位姿 (ENU) ----
@@ -256,6 +269,45 @@ private:
                      message_.c_str(), P_ned.x(), P_ned.y(), P_ned.z(),
                      roll*R2D, pitch*R2D, yaw*R2D);
         }
+        // [频率统计] 周期内发送计数
+        window_send_count_++;
+    }
+
+    // [监控] 周期回调: 断线检测 + 频率统计 + 降级告警 + 状态发布
+    void monitorCallback(const ros::TimerEvent&)
+    {
+        double send_hz = window_send_count_ / stat_interval_;
+        window_send_count_ = 0;
+
+        std_msgs::String status;
+        double age = (ros::Time::now() - last_odom_time_).toSec();
+
+        if (!odom_received_)
+        {
+            // 从未收到 VIO 位姿
+            status.data = "NO_VIO_INPUT (从未收到 odometry)";
+            ROS_WARN_THROTTLE(10, "[FC_BRIDGE] %s: 未收到 odometry, 检查 %s", status.data.c_str(), odom_topic_.c_str());
+        }
+        else if (age > odom_timeout_)
+        {
+            // [降级] VIO 掉线: 停止发送(避免陈旧位姿误导飞控) + 告警
+            status.data = "VIO_LOST (掉线, 已停止发送, 等待恢复)";
+            degraded_ = true;
+            ROS_ERROR_THROTTLE(10, "[FC_BRIDGE] %s: 最后收到 %.1fs 前, VIO 掉线! 已停止发送视觉位姿", status.data.c_str(), age);
+        }
+        else
+        {
+            if (degraded_)
+            {
+                ROS_WARN("[FC_BRIDGE] VIO 恢复, 重新发送");
+                degraded_ = false;
+            }
+            char buf[128];
+            snprintf(buf, sizeof(buf), "OK (send=%.1fHz, vio_age=%.2fs)", send_hz, age);
+            status.data = buf;
+            ROS_INFO_THROTTLE(10, "[FC_BRIDGE] %s", buf);
+        }
+        pub_status_.publish(status);
     }
 
     ros::NodeHandle nh_, pnh_;
@@ -265,6 +317,8 @@ private:
     bool use_tcp_ = false;
     std::unique_ptr<boost::asio::ip::tcp::socket> tcp_sock_;
     ros::Subscriber sub_odom_;
+    ros::Publisher pub_status_;
+    ros::Timer timer_;
 
     std::string odom_topic_, serial_port_, message_;
     int baud_;
@@ -272,7 +326,14 @@ private:
     double origin_lat_, origin_lon_, origin_alt_;
     double pos_var_, att_var_;
     double yaw_offset_;
+    double odom_timeout_, stat_interval_;
     int sys_id_, comp_id_;
+
+    // [断线监控/降级] 最后收到 VIO 时间 / 是否收到过 / 当前降级 / 周期发送计数
+    ros::Time last_odom_time_;
+    bool odom_received_ = false;
+    bool degraded_ = false;
+    long window_send_count_ = 0;
 };
 
 int main(int argc, char** argv)
