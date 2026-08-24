@@ -134,7 +134,12 @@ private:
         // [断线监控] 记录最后 VIO 输入时间, 用于检测掉线
         last_odom_time_ = ros::Time::now();
         odom_received_ = true;
-        if (!serial_open_ || !serial_.is_open()) return;
+        // [降级] VIO 掉线时停止发送(避免陈旧位姿误导飞控), 恢复后自动重发
+        if (degraded_) return;
+        // 通信通道检查: TCP 用 socket, 串口用 serial_
+        if (!serial_open_) return;
+        if (use_tcp_) { if (!tcp_sock_ || !tcp_sock_->is_open()) return; }
+        else { if (!serial_.is_open()) return; }
 
         // ---- VIO 位姿 (ENU) ----
         Eigen::Vector3d P_enu(odom->pose.pose.position.x,

@@ -179,16 +179,21 @@ bool Estimator::getGPSForFrame(double frame_t, Vector3d &xyz, double &sigma)
     // 找与 frame_t 时间差 <= 0.1s 的 GPS 观测 (取最近的)
     double best_dt = 0.1;
     bool found = false;
-    for (auto &kv : gpsBuffer)
+    // 边扫边删明显过期的 GPS(早于 frame_t-1s), 避免长时运行内存无界增长
+    for (auto it = gpsBuffer.begin(); it != gpsBuffer.end(); )
     {
-        double dt = std::fabs(kv.first - frame_t);
+        double dt = std::fabs(it->first - frame_t);
         if (dt <= best_dt)
         {
             best_dt = dt;
-            xyz = kv.second.first;
-            sigma = kv.second.second;
+            xyz = it->second.first;
+            sigma = it->second.second;
             found = true;
         }
+        if (it->first < frame_t - 1.0)
+            it = gpsBuffer.erase(it);   // 过期数据删除
+        else
+            ++it;
     }
     return found;
 }
@@ -288,11 +293,13 @@ void Estimator::alignGPSByInitialWindow()
         gps_s = s_use; gps_R = R; gps_t = t; gps_aligned = true;
         printf("[GPS_ALIGN] n=%d span=%.2f umeyama_s=%.4f disp_ratio=%.4f, scale 异常用 GPS 锚定校正(s=%.4f)\n",
                n, span, s, s_disp, s_use);
-        // 校正滑窗内所有位姿与速度: P 除以 s_use(回到正确尺度), V 同除
+        // 校正滑窗内所有位姿与速度:
+        // s_use = disp_g/disp_v (GPS位移/VIO位移). VIO 膨胀时 s_use<1, 校正应缩小 VIO → 乘 s_use.
+        // (原实现 Ps/=s_use 方向反: 膨胀12倍 → 除以1/12=乘12 → 再放大144倍)
         for (int i = 0; i <= frame_count; i++)
         {
-            Ps[i] = Ps[i] / s_use;
-            Vs[i] = Vs[i] / s_use;
+            Ps[i] = Ps[i] * s_use;
+            Vs[i] = Vs[i] * s_use;
         }
         // 校正预积分重投影所依赖的状态
         for (int i = 0; i <= WINDOW_SIZE; i++)
@@ -1410,15 +1417,9 @@ void Estimator::optimization()
                 gps_factor_cnt++;
             }
         }
-        else
-        {
-            if (getGPSForFrame(Headers[i], gps_xyz, gps_sigma))
-            {
-                GPSPositionFactor *gps_factor = new GPSPositionFactor(gps_xyz, gps_sigma);
-                problem.AddResidualBlock(gps_factor, NULL, para_Pose[i]);
-                gps_factor_cnt++;
-            }
-        }
+        // 未对齐前不加 GPS 先验: 原始 GPS 是全局坐标(ECEF/经纬度), 与 VIO 局部世界系
+        // 相差巨大(6.4e6 m 量级), 直接作先验会把初始化/优化拖向错误坐标.
+        // GPS 对齐由 alignGPSByInitialWindow 完成后(gps_aligned=true)才用.
     }
     if (gps_factor_cnt > 0 && gps_aligned && gps_factor_cnt > gps_last_factor_cnt)
     {
@@ -1458,9 +1459,12 @@ void Estimator::optimization()
     double2vector();
     //printf("frame_count: %d \n", frame_count);
 
-    // 记录滑窗内各帧位置到历史 (用于 GPS 对齐积累)
-    for (int i = 0; i <= frame_count; i++)
-        histPose[Headers[i]] = Ps[i];
+    // 记录滑窗内各帧位置到历史 (用于 GPS 对齐积累). gps_aligned 后不再需要, 避免内存无界增长
+    if (!gps_aligned)
+    {
+        for (int i = 0; i <= frame_count; i++)
+            histPose[Headers[i]] = Ps[i];
+    }
 
     if(frame_count < WINDOW_SIZE)
         return;
@@ -1820,7 +1824,12 @@ bool Estimator::getProcessedPoseInWorldFrame(double t, Eigen::Matrix4d &T)
     mProcess.lock();
     bool ready = lastProcessedHeader.load() >= t - 1e-9;
     if (ready)
-        getPoseInWorldFrame(T);
+    {
+        // 已持 mProcess 锁, 不能调 getPoseInWorldFrame(会二次 lock 死锁), 直接读
+        T = Eigen::Matrix4d::Identity();
+        T.block<3, 3>(0, 0) = Rs[frame_count];
+        T.block<3, 1>(0, 3) = Ps[frame_count];
+    }
     mProcess.unlock();
     return ready;
 }
@@ -1831,9 +1840,15 @@ void Estimator::predictPtsInNextFrame()
     if(frame_count < 2)
         return;
     // predict next pose. Assume constant velocity motion
+    // 注意: 本函数总在 mProcess 锁内被调用(processImage), 不能再用加锁的
+    // getPoseInWorldFrame(非递归锁二次 lock 会死锁), 直接读 Rs/Ps.
     Eigen::Matrix4d curT, prevT, nextT;
-    getPoseInWorldFrame(curT);
-    getPoseInWorldFrame(frame_count - 1, prevT);
+    curT.setIdentity();
+    curT.block<3, 3>(0, 0) = Rs[frame_count];
+    curT.block<3, 1>(0, 3) = Ps[frame_count];
+    prevT.setIdentity();
+    prevT.block<3, 3>(0, 0) = Rs[frame_count - 1];
+    prevT.block<3, 1>(0, 3) = Ps[frame_count - 1];
     nextT = curT * (prevT.inverse() * curT);
     map<int, Eigen::Vector3d> predictPts;
 
